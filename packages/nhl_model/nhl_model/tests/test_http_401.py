@@ -1,7 +1,7 @@
 import requests
 import types
 
-from src import boxscore
+from ..src import boxscore
 
 
 class DummyResp:

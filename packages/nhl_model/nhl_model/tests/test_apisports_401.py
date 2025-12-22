@@ -1,9 +1,9 @@
-from src import boxscore
+from ..src import boxscore
 
 
 def test_fetch_boxscore_uses_apisports_and_handles_401(monkeypatch):
     # Simulate api-sports returning None (e.g., due to 401), and ESPN also returning None via monkeypatch
-    monkeypatch.setattr('src.apisports.fetch_boxscore_from_api_sports', lambda params: None)
+    monkeypatch.setattr('packages.nhl_model.nhl_model.src.apisports.fetch_boxscore_from_api_sports', lambda params: None)
 
     class DummyResp:
         status_code = 401
