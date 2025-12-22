@@ -1,4 +1,4 @@
-from ..src import nhl_api
+from packages.nhl_model.nhl_model.src import nhl_api
 
 
 def test_fetch_schedule_nhle_handles_401(monkeypatch):

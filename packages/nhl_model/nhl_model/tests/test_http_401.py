@@ -1,7 +1,7 @@
 import requests
 import types
 
-from ..src import boxscore
+from packages.nhl_model.nhl_model.src import boxscore
 
 
 class DummyResp:

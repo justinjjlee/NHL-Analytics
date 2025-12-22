@@ -1,4 +1,4 @@
-from ..src import boxscore
+from packages.nhl_model.nhl_model.src import boxscore
 
 
 def test_fetch_boxscore_uses_apisports_and_handles_401(monkeypatch):

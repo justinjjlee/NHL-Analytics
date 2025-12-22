@@ -1,7 +1,7 @@
 import pytest
 from unittest.mock import patch, Mock
 
-from ..src import nhl_stats
+from packages.nhl_model.nhl_model.src import nhl_stats
 
 
 def test_fetch_game_nhl_stats_401(monkeypatch):
