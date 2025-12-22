@@ -53,6 +53,76 @@ Required package version used is saved in `./src/requirement` through `.sh` comm
 
 </details>
 
+<details>
+<summary><strong><em>Development & Local Setup</em></strong></summary>
+
+### Project Structure
+This repository integrates both analytics workflows and a predictive betting model:
+
+```
+NHL-Analytics/
+├── app/                      # Streamlit web application
+├── packages/nhl_model/       # NHL betting model (merged from separate repo)
+│   └── nhl_model/
+│       ├── src/              # Core model code (API clients, features, training)
+│       ├── scripts/          # Prediction and training scripts
+│       └── tests/            # Test suite for model
+├── src/                      # Main analytics & data processing code
+├── latest/                   # Cached game/team/betting data
+├── requirements.txt          # Unified dependencies (all projects)
+└── README.md
+```
+
+### Quick Start (Development)
+1. **Clone and set up environment:**
+   ```bash
+   git clone https://github.com/justinjjlee/NHL-Analytics.git
+   cd NHL-Analytics
+   python -m venv .venv
+   source .venv/bin/activate  # or .\.venv\Scripts\activate on Windows
+   pip install -r requirements.txt
+   ```
+
+2. **Run tests (nhl_model):**
+   ```bash
+   pytest packages/nhl_model/nhl_model/tests/ -v
+   ```
+
+3. **Run the Streamlit app:**
+   ```bash
+   streamlit run app/app.py
+   ```
+
+4. **Use the prediction model:**
+   ```bash
+   python packages/nhl_model/nhl_model/scripts/predict_tomorrow.py
+   ```
+
+### Dependencies
+All project dependencies are consolidated in [requirements.txt](requirements.txt). This includes:
+- **Core:** numpy, pandas, scipy, scikit-learn
+- **Model:** xgboost, joblib
+- **Visualization:** matplotlib, seaborn, plotly, folium, dash
+- **Web/API:** requests, flask, streamlit
+- **Data:** duckdb, xarray, h5py
+- **Utilities:** pyyaml, tqdm, python-dateutil, pytz
+
+### Module Imports
+After the merge, model code lives under `packages.nhl_model.nhl_model.src`:
+```python
+# In tests and scripts
+from packages.nhl_model.nhl_model.src import nhl_api, nhl_stats, boxscore, data, features
+```
+
+### History & Integration
+The nhl_model was merged into this repository on **2025-12-22** using `git subtree` to preserve full commit history. Both repositories share overlapping data sources and dependencies; this monorepo structure enables:
+- Single unified environment
+- Shared test infrastructure
+- Simplified CI/CD workflow
+- Easier cross-project refactoring
+
+</details>
+
 ```
    ,
     -   \O                                     ,  .-.___
