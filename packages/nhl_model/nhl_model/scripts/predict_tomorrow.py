@@ -11,6 +11,10 @@ import argparse
 from datetime import datetime, timedelta
 import os
 import sys
+from pathlib import Path
+
+# Add parent directory to path for imports
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # ensure package import
 try:
@@ -52,18 +56,26 @@ def main(argv=None):
         print("No games returned from schedule API in the requested window.")
         sys.exit(1)
 
-    # compute derived fields
-    df = compute_elo(df)
-    df = rolling_team_stats(df)
-    if args.with_goalie:
-        print("Adding goalie features (may be placeholders)")
-        df = add_goalie_features(df)
-
-    # training data = everything strictly before target_date
+    # Separate historical (completed) and future games early
     df["game_date"] = pd.to_datetime(df["game_date"])
-    # normalize to timezone-aware UTC for robust comparisons
     if df["game_date"].dt.tz is None:
         df["game_date"] = df["game_date"].dt.tz_localize("UTC")
+    
+    # Historical games have scores; future games don't
+    df_historical = df[df["home_score"].notna() & df["away_score"].notna()].copy()
+    df_future = df[df["home_score"].isna() | df["away_score"].isna()].copy()
+    
+    # compute derived fields only on historical data
+    df_historical = compute_elo(df_historical)
+    df_historical = rolling_team_stats(df_historical)
+    if args.with_goalie:
+        print("Adding goalie features (may be placeholders)")
+        df_historical = add_goalie_features(df_historical)
+
+    # Combine back
+    df = pd.concat([df_historical, df_future], ignore_index=True)
+
+    # training data = everything strictly before target_date
     train_df = df[df["game_date"] < target_date]
     test_df = df[df["game_date"] == target_date]
 
