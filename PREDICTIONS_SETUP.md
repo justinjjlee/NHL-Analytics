@@ -88,13 +88,20 @@ The NHL API does not publish starters before a game. Starters come from one of t
 
 | `--starters` | Source | `goalie_source_*` |
 |---|---|---|
-| `auto` (default) | ESPN scoreboard `probables`, mapped to NHL player IDs ([src/starters.py](packages/nhl_model/nhl_model/src/starters.py)) | `Confirmed` or `Expected` |
+| `auto` (default) | [Daily Faceoff](https://www.dailyfaceoff.com/starting-goalies), using the JSON embedded in its page, plus the ESPN scoreboard `probables`. Mapped to NHL player IDs ([src/starters.py](packages/nhl_model/nhl_model/src/starters.py)). The higher status wins and ties go to Daily Faceoff. When the sites name different goalies, the page shows ⚡ | `Confirmed`, `Likely`, `Expected` or `Unconfirmed` |
 | a CSV path (`game_pk,home_goalie_id,away_goalie_id`) | You. Overrides ESPN | `manual` |
 | `none`, or ESPN missing a game | Most frequent starter in the team's last 10 games; the backup on the second night of a back-to-back | `projected` |
 
 - **Why it matters:** the projection was right only 66% of the time (2024–26).
 - **The backtest uses actual starters,** so live predictions only match backtest quality when starters are known.
 - **Run late:** lineups are usually confirmed 1–3 hours before puck drop, and the line is closer to closing then.
+- **Goalie watch:** [scripts/goalie_watch.py](packages/nhl_model/nhl_model/scripts/goalie_watch.py) checks both sources every 30 minutes until the last game starts.
+  - It only checks games that haven't started.
+  - When a starter or status changes, it re-runs the slate, which also refreshes the line and the CLV log.
+  - Games already under way keep their last pre-game row (`freeze_started`).
+  - `run_local.ps1` starts it in the background. Turn it off with `-NoGoalieWatch`. Its log is `outputs/goalie_watch.log`, and its state, shown on the page, is `outputs/goalie_watch.json`.
+  - Options: `--interval 15` checks more often; `--once` runs a single check.
+- **Top picks** need both goalies `Confirmed`.
 
 ## What the model uses
 

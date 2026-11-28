@@ -84,7 +84,9 @@ def _blend(p_market, p_model, w):
 
 
 
-GOALIE_MARK = {"Confirmed": "✓", "Expected": "(exp.)", "manual": "(manual)", "projected": "(proj.)"}
+GOALIE_MARK = {"Confirmed": "✓", "Likely": "(likely)", "Expected": "(exp.)", "Unconfirmed": "(unconf.)",
+               "manual": "(manual)", "projected": "(proj.)"}
+WATCH = os.path.join(OUT_DIR, "goalie_watch.json")
 
 
 def _goalie(r, side):
@@ -92,7 +94,31 @@ def _goalie(r, side):
     src = str(r.get(f"goalie_source_{side}", "") or "")
     if not isinstance(name, str) or not name:
         name = "TBD"
-    return f"{name} {GOALIE_MARK.get(src, '')}".strip()
+    other = r.get(f"goalie_other_name_{side}")
+    clash = f" ⚡ vs {other}" if isinstance(other, str) and other else ""
+    return f"{name} {GOALIE_MARK.get(src, '')}".strip() + clash
+
+
+def watch_status(day: str) -> str:
+    """One line about scripts/goalie_watch.py for this slate, or '' if it hasn't run."""
+    try:
+        with open(WATCH) as f:
+            w = json.load(f)
+    except Exception:
+        return ""
+    if w.get("date") != day:
+        return ""
+    et = lambda t: pd.Timestamp(t).tz_convert("America/New_York").strftime("%I:%M %p").lstrip("0")
+    bits = [f"Goalie watch: last check {et(w['last_check'])} ET" if w.get("last_check") else "Goalie watch"]
+    if w.get("running") and w.get("next_check"):
+        bits.append(f"next {et(w['next_check'])}")
+    elif not w.get("running"):
+        bits.append("finished" if not w.get("games_pending") else "stopped")
+    if w.get("changes"):
+        bits.append(f"latest change: {w['changes'][0]['change']}")
+    if w.get("last_error"):
+        bits.append(f"last error: {w['last_error'][:80]}")
+    return " · ".join(bits)
 
 
 def _pct(x):
@@ -226,7 +252,8 @@ k[2].metric("Qualifying picks", len(picks), border=True, help="Sides clearing th
 k[3].metric("⚠ Check news", int(df["flagged"].sum()), border=True,
             help=f"Model {100 * FLAG_GAP:.0f}+ pts from the market: usually missing news, not value")
 k[4].metric("Goalies confirmed", f"{int((srcs == 'Confirmed').sum())} / {2 * len(df)}", border=True,
-            help="Run again closer to puck drop for more confirmed starters")
+            help="Daily Faceoff + ESPN. The goalie watch rechecks every 30 min until the last puck drop and "
+                 "re-runs the slate when a starter changes. Picks need both goalies confirmed.")
 
 tab_slate, tab_picks, tab_inj, tab_quality = st.tabs(
     ["Slate", f"Top picks ({len(picks)})", f"Injuries{' ⚠' if df['flagged'].any() else ''}", "Model quality"])
@@ -303,7 +330,11 @@ with tab_slate:
         )
     st.caption("Gap colours: 🟩 model higher than the market (home team / over) · 🟥 lower · darker = bigger. "
                "They show disagreement, not value. ⚠ = 8+ pt gap, check news. "
-               "Goalies: ✓ confirmed · (exp.) expected · (proj.) projected from recent usage.")
+               "Goalies (Daily Faceoff, then ESPN): ✓ confirmed · (likely) · (exp.) expected · (unconf.) · "
+               "(proj.) projected from recent usage · ⚡ the two sources name different goalies.")
+    ws = watch_status(day)
+    if ws:
+        st.caption(":material/schedule: " + ws)
 
 # ── Top picks ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -367,7 +398,7 @@ with tab_picks:
                 f"{w_tot:.0%} on totals, both fitted by the backtest. A 0% weight means that model adds nothing "
                 "beyond the line.\n"
                 f"- **Qualifies when:** EV ≥ {100 * P.MIN_EV:.0f}% at the DraftKings price, the raw model is within "
-                f"{100 * FLAG_GAP:.0f} pts of the market, both goalies come from ESPN, and the game isn't final. "
+                f"{100 * FLAG_GAP:.0f} pts of the market, both goalies are Confirmed, and the game isn't final. "
                 "Best side per game, top 5.")
             if hist:
                 st.dataframe(pd.DataFrame(hist).assign(roi=lambda d: (100 * d["roi"]).round(1),

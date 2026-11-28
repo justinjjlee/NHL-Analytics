@@ -38,7 +38,7 @@ from src.market import fetch_live_market  # noqa: E402
 from src.features import FEATURES, TOTALS_EXTRA, build_features  # noqa: E402
 from src.game_stats import STAT_FEATURES, add_shot_goalie_features, load_player_box  # noqa: E402
 from src.models import MoneylineModel, OverModel, RegModel, TotalsModel  # noqa: E402
-from src.starters import fetch_espn_probables, goalie_directory, resolve_starters  # noqa: E402
+from src.starters import fetch_probables, goalie_directory, resolve_starters  # noqa: E402
 
 LOCAL_TZ = "America/New_York"  # NHL schedules by Eastern date
 BOX_DIR = Path(__file__).resolve().parents[4] / "latest" / "box"
@@ -49,7 +49,7 @@ CARD = Path(__file__).resolve().parents[1] / "model_card.json"
 LOG_COLS = ["run_utc", "game_pk", "game_date", "away_team", "home_team", "pred_home_win_prob",
             "pred_home_win_prob_blend", "market_home", "dk_home", "dk_away", "odds_updated_utc",
             "pred_total_goals", "ou_line", "p_over_model", "p_over_market",
-            "goalie_source_home", "goalie_source_away", "already_final"]
+            "goalie_name_home", "goalie_source_home", "goalie_name_away", "goalie_source_away", "already_final"]
 
 
 def blend_weight() -> float:
@@ -93,6 +93,24 @@ def append_log(slate: pd.DataFrame, path) -> None:
     log.to_csv(path, mode="a", header=not path.exists(), index=False)
 
 
+def freeze_started(slate: pd.DataFrame, out_path) -> tuple:
+    """Re-runs during the slate (scripts/goalie_watch.py) must not overwrite games that already started:
+    the live odds feed drops them and their starters no longer matter. Keep the previous file's row for
+    those games (updating only already_final). Returns (slate, frozen game_pks)."""
+    p = Path(out_path)
+    if not p.exists():
+        return slate, set()
+    prev = pd.read_csv(p)
+    started = pd.to_datetime(slate["game_date"], utc=True) <= pd.Timestamp.now(tz="UTC")
+    keep = prev[prev["game_pk"].isin(slate.loc[started, "game_pk"])].copy()
+    if keep.empty:
+        return slate, set()
+    keep["game_date"] = pd.to_datetime(keep["game_date"], utc=True)
+    keep["already_final"] = keep["game_pk"].map(slate.set_index("game_pk")["already_final"])
+    out = pd.concat([slate[~slate["game_pk"].isin(keep["game_pk"])], keep.reindex(columns=slate.columns)])
+    return out.sort_values(["game_date", "game_pk"]).reset_index(drop=True), set(keep["game_pk"])
+
+
 def load_starters(path):
     """CSV with game_pk,home_goalie_id,away_goalie_id for confirmed starters."""
     if not path:
@@ -102,7 +120,7 @@ def load_starters(path):
 
 
 def auto_starters(df: pd.DataFrame, target_day: pd.Timestamp, players: pd.DataFrame):
-    """ESPN probable/confirmed starters for target_day's games, mapped to NHL playerIds."""
+    """Daily Faceoff + ESPN probable/confirmed starters for target_day's games, mapped to NHL playerIds."""
     d = df.drop_duplicates("game_pk").copy()
     d["game_date"] = pd.to_datetime(d["game_date"], utc=True)
     local_day = d["game_date"].dt.tz_convert(LOCAL_TZ).dt.normalize().dt.tz_localize(None)
@@ -110,9 +128,9 @@ def auto_starters(df: pd.DataFrame, target_day: pd.Timestamp, players: pd.DataFr
     if slate.empty:
         return {}, pd.DataFrame()
     try:
-        probables = fetch_espn_probables(target_day)
+        probables = fetch_probables(target_day)
     except Exception as exc:
-        print(f"WARNING: could not fetch ESPN probable goalies ({exc}); starters will be projected")
+        print(f"WARNING: could not fetch probable goalies ({exc}); starters will be projected")
         return {}, pd.DataFrame()
     return resolve_starters(slate, probables, goalie_directory(players))
 
@@ -163,7 +181,7 @@ def main(argv=None):
     parser.add_argument("--log", type=str, default=str(Path(__file__).resolve().parents[4] / "outputs" / "prediction_log.csv"),
                         help="append every prediction here ('' to disable)")
     parser.add_argument("--starters", type=str, default="auto",
-                        help="'auto' (default): ESPN probable/confirmed starters; 'none': project from recent "
+                        help="'auto' (default): Daily Faceoff + ESPN starters; 'none': project from recent "
                              "usage; or a CSV game_pk,home_goalie_id,away_goalie_id (takes precedence over ESPN)")
     parser.add_argument("--out", type=str, default="outputs/predictions_tomorrow.csv")
     args = parser.parse_args(argv)
@@ -199,12 +217,17 @@ def main(argv=None):
         slate[f"goalie_name_{side}"] = slate["game_pk"].map(src["goalie_name"]) if len(src) else None
         status = slate["game_pk"].map(src["status"]) if len(src) else pd.Series(None, index=slate.index)
         slate[f"goalie_source_{side}"] = status.where(slate[f"goalie_known_{side}"] == 1, "projected").fillna("manual")
+        for col in ("provider", "updated", "other_name"):
+            slate[f"goalie_{col}_{side}"] = slate["game_pk"].map(src[col]) if len(src) and col in src else None
     if not args.no_market:
         slate = add_market(slate)
+    slate, frozen = freeze_started(slate, args.out)
+    if frozen:
+        print(f"Kept the earlier pre-game rows for {len(frozen)} game(s) already under way")
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     slate.to_csv(args.out, index=False)
     if args.log:
-        append_log(slate, args.log)
+        append_log(slate[~slate["game_pk"].isin(frozen)], args.log)
     show = slate[[c for c in ["game_pk", "away_team", "home_team", "pred_home_win_prob", "market_home",
                               "pred_home_win_prob_blend", "pred_total_goals", "ou_line",
                   "goalie_name_home", "goalie_source_home", "goalie_name_away", "goalie_source_away", "already_final"]

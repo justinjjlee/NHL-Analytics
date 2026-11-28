@@ -14,7 +14,7 @@ def slate(**kw):
     row = {"game_pk": 1, "home_team": "CAR", "away_team": "FLA", "pred_home_win_prob": 0.55, "market_home": 0.50,
            "dk_home": -110, "dk_away": -110, "ou_line": 6.5, "p_over_market": 0.50, "p_over_model": 0.56,
            "over_odds": -110, "under_odds": -110, "already_final": False,
-           "goalie_source_home": "Confirmed", "goalie_source_away": "Expected"}
+           "goalie_source_home": "Confirmed", "goalie_source_away": "Confirmed"}
     row.update(kw)
     return pd.DataFrame([row])
 
@@ -32,8 +32,9 @@ def test_qualifies_only_inside_the_news_filter_with_known_goalies():
     assert list(best["pick"]) == ["CAR ML"] and best.loc[0, "ev"] >= P.MIN_EV
     big = P.candidates(slate(pred_home_win_prob=0.65), w_ml=0.9, w_tot=0.0)
     assert not big["qualifies"].any() and "check news" in big.loc[0, "status"]
-    proj = P.candidates(slate(pred_home_win_prob=0.57, goalie_source_away="projected"), w_ml=0.9, w_tot=0.0)
-    assert not proj["qualifies"].any() and "goalie" in proj.loc[0, "status"]
+    for src in ("projected", "Expected", "Likely", "Unconfirmed"):
+        proj = P.candidates(slate(pred_home_win_prob=0.57, goalie_source_away=src), w_ml=0.9, w_tot=0.0)
+        assert not proj["qualifies"].any() and "goalie" in proj.loc[0, "status"]
     fin = P.candidates(slate(pred_home_win_prob=0.57, already_final=True), w_ml=0.9, w_tot=0.0)
     assert not fin["qualifies"].any()
 

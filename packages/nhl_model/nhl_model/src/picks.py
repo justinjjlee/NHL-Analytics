@@ -6,7 +6,7 @@ disagreements with the market have historically been mostly noise. A side qualif
 
   * EV = p_blend * decimal_price - 1 >= min_ev (after the bookmaker's margin, which is in the price),
   * the raw model is not 8+ points away from the market (those gaps usually mean missing news),
-  * both starting goalies come from ESPN (Confirmed / Expected), not our own projection,
+  * both starting goalies are Confirmed (Daily Faceoff or ESPN) or entered manually,
   * the game has not started.
 
 Most slates produce no qualifying side. That is the expected result for a model with no proven edge:
@@ -24,6 +24,7 @@ from .evaluate import american_to_decimal
 
 MIN_EV = 0.02
 FLAG_GAP = 0.08
+CONFIRMED = ("Confirmed", "manual")
 COLUMNS = ["game_pk", "matchup", "market", "pick", "price", "decimal", "p_fair", "p_model", "p_blend",
            "edge_pts", "ev", "status", "qualifies"]
 
@@ -59,7 +60,8 @@ def candidates(slate: pd.DataFrame, w_ml: float, w_tot: float, min_ev: float = M
         matchup = f"{r['away_team']} @ {r['home_team']}"
         final = bool(r.get("already_final", False)) if pd.notna(r.get("already_final", False)) else False
         srcs = [str(r.get(f"goalie_source_{s}", "") or "") for s in ("home", "away")]
-        projected = any(s in ("projected", "") for s in srcs) if any(f"goalie_source_{s}" in r for s in ("home", "away")) else False
+        has_src = any(f"goalie_source_{s}" in r for s in ("home", "away"))
+        unconfirmed = has_src and any(s not in CONFIRMED for s in srcs)
 
         def add(market, pick, price, p_fair, p_model, w):
             dec = float(american_to_decimal(price))
@@ -70,7 +72,7 @@ def candidates(slate: pd.DataFrame, w_ml: float, w_tot: float, min_ev: float = M
                 status = "game already final"
             elif abs(gap) >= flag_gap:
                 status = f"model {100 * abs(gap):.0f} pts off the market: check news, not a bet"
-            elif projected:
+            elif unconfirmed:
                 status = "starting goalie not confirmed yet"
             elif ev < min_ev:
                 status = f"EV {100 * ev:+.1f}% below the {100 * min_ev:.0f}% bar"
