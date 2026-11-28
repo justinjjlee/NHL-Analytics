@@ -157,14 +157,25 @@ VIEWS = {
 FILTERS = ["⚠ Check news", "Has line", "Not started"]
 
 
+# Reset works by versioning the widget keys: bumping the epoch gives every view control a new key, so
+# the browser draws it fresh with its default. (Deleting a key resets the value in Python, but the
+# browser keeps showing the old selection, so the display and the page disagreed.)
+EPOCH = st.session_state.get("mp_epoch", 0)
+
+
+def K(name: str) -> str:
+    return f"mp_{name}_{EPOCH}"
+
+
 def reset_view():
-    for k in [k for k in st.session_state if k.startswith("mp_") and not k.startswith("mp_llm_")]:
+    for k in [k for k in st.session_state if k.startswith("mp_") and k.endswith(f"_{EPOCH}")]:
         del st.session_state[k]
+    st.session_state["mp_epoch"] = EPOCH + 1
 
 
 # This page is a wide table; the rest of the app stays centered.
 st.set_page_config(page_title="Model Predictions · Rinklytics", page_icon="🏒",
-                   layout="wide" if st.session_state.get("mp_wide", True) else "centered")
+                   layout="wide" if st.session_state.get(K("wide"), True) else "centered")
 
 card = load_card()
 w_model = float(card.get("blend_weight_model", 0.1))
@@ -173,20 +184,32 @@ today = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
 files = sorted(glob.glob(os.path.join(OUT_DIR, "predictions_*.csv")), reverse=True)
 dates = [os.path.basename(f)[12:22] for f in files]
 
-st.title("Model Predictions")
+# Page header: title on the left, page actions (Reset view, Settings) on the right; wraps when narrow.
+with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center", wrap=True):
+    st.title("Model Predictions", width="content")
+    actions = st.container(horizontal=True, width="content", gap="small", vertical_alignment="center")
 if not dates:
     st.info("No predictions yet. Open **⚙ Settings** and run today's slate, or run `run_local.ps1`.")
 
-# ── Toolbar: slate · columns · filters · reset · settings ─────────────────────────────────────────
-t1, t2, t3, t4, t5 = st.columns([1.3, 2.6, 2.2, 0.9, 0.9], vertical_alignment="bottom")
-day = t1.selectbox("Slate", dates, index=0, key="mp_day",
-                   format_func=lambda d: pd.Timestamp(d).strftime("%a %b %-d" if os.name != "nt" else "%a %b %#d"))
-view = t2.segmented_control("Columns", list(VIEWS) + ["All"], default="Overview", key="mp_view") or "Overview"
-filters = t3.pills("Show only", FILTERS, selection_mode="multi", default=[], key="mp_filters")
-t4.button("Reset view", icon=":material/restart_alt:", on_click=reset_view, width="stretch",
-          help="Back to the latest slate, Overview columns, no filters, wide layout")
-with t5.popover("Settings", icon=":material/settings:", width="stretch"):
-    st.toggle("Wide layout", key="mp_wide", value=True)
+# ── Toolbar: slate · columns · filters ────────────────────────────────────────────────────────────
+# A wrapping flex row, not fixed-ratio columns: every control keeps its natural width and moves to the
+# next line when the window (or the centered layout, or an open sidebar) runs out of room.
+with st.container(horizontal=True, wrap=True, vertical_alignment="bottom", gap="small"):
+    day = st.selectbox("Slate", dates, index=0, key=K("day"), width=170,
+                       format_func=lambda d: pd.Timestamp(d).strftime("%a %b %d").replace(" 0", " "))
+    # required=True: clicking the active view keeps it selected instead of leaving nothing highlighted
+    view = st.segmented_control("Columns", list(VIEWS) + ["All"], default="Overview", required=True,
+                                key=K("view"))
+    filters = st.pills("Show only", FILTERS, selection_mode="multi", default=[], key=K("filters"))
+with actions:
+    active = len(filters) + (view != "Overview") + (day != (dates[0] if dates else day)) \
+        + (not st.session_state.get(K("wide"), True))
+    st.button("Reset view" + (f" ({active})" if active else ""), icon=":material/restart_alt:",
+              on_click=reset_view, disabled=not active, key=f"mp_reset_{EPOCH}",
+              help="Back to the latest slate, Overview columns, no filters and the wide layout")
+    settings = st.popover("Settings", icon=":material/settings:")
+with settings:
+    st.toggle("Wide layout", key=K("wide"), value=True)
     if st.button(f"Run predictions for {today}", icon=":material/play_arrow:", width="stretch",
                  help="Fetches the schedule, ESPN probable goalies and the current DraftKings line, "
                       "retrains, and predicts today's slate (~1 min)"):
@@ -238,22 +261,25 @@ picks = P.top_picks(cand, 5)
 upd = pd.to_datetime(df["odds_updated_utc"].dropna(), utc=True, errors="coerce").dropna()
 srcs = pd.concat([df.get("goalie_source_home", pd.Series(dtype=str)),
                   df.get("goalie_source_away", pd.Series(dtype=str))])
+n_lines = int(df["market_home"].notna().sum())
 st.caption(
-    f"DraftKings line {market_src}"
+    (f"{n_lines} of {len(df)} games have a DraftKings line, " if n_lines < len(df) else "DraftKings line ")
+    + f"{market_src}"
     + (f", updated {upd.max().tz_convert('America/New_York').strftime('%I:%M %p').lstrip('0')} ET" if len(upd) else
        " (no line found)")
     + f" · trained on {int(df['n_train_games'].iloc[0]):,} games · headline = market blended with "
     f"{w_model:.0%} model weight. The model has shown no edge over the market; see **Model quality**.")
-k = st.columns(5)
-k[0].metric("Games", len(df), border=True,
-            help=f"{int(df['final'].sum())} already final" if df["final"].any() else None)
-k[1].metric("With a line", f"{int(df['market_home'].notna().sum())} / {len(df)}", border=True)
-k[2].metric("Qualifying picks", len(picks), border=True, help="Sides clearing the top-picks screen (tab)")
-k[3].metric("⚠ Check news", int(df["flagged"].sum()), border=True,
-            help=f"Model {100 * FLAG_GAP:.0f}+ pts from the market: usually missing news, not value")
-k[4].metric("Goalies confirmed", f"{int((srcs == 'Confirmed').sum())} / {2 * len(df)}", border=True,
-            help="Daily Faceoff + ESPN. The goalie watch rechecks every 30 min until the last puck drop and "
-                 "re-runs the slate when a starter changes. Picks need both goalies confirmed.")
+KPI_W = 165  # fixed card width: the row wraps instead of squeezing labels into "Goa…"
+with st.container(horizontal=True, wrap=True, gap="small"):
+    st.metric("Games", len(df), border=True, width=KPI_W,
+              help=f"{int(df['final'].sum())} already final" if df["final"].any() else None)
+    st.metric("Qualifying picks", len(picks), border=True, width=KPI_W,
+              help="Sides clearing the top-picks screen (tab)")
+    st.metric("Check news", int(df["flagged"].sum()), border=True, width=KPI_W,
+              help=f"Model {100 * FLAG_GAP:.0f}+ pts from the market: usually missing news, not value")
+    st.metric("Goalies confirmed", f"{int((srcs == 'Confirmed').sum())} / {2 * len(df)}", border=True, width=KPI_W,
+              help="Daily Faceoff + ESPN. The goalie watch rechecks every 30 min until the last puck drop and "
+                   "re-runs the slate when a starter changes. Picks need both goalies confirmed.")
 
 tab_slate, tab_picks, tab_inj, tab_quality = st.tabs(
     ["Slate", f"Top picks ({len(picks)})", f"Injuries{' ⚠' if df['flagged'].any() else ''}", "Model quality"])
@@ -314,7 +340,7 @@ with tab_slate:
             column_order=None if view == "All" else VIEWS[view],
             column_config={
                 "Start (ET)": cc.TextColumn(width="small"),
-                "Matchup": cc.TextColumn(pinned=True, width="small", help="⚠ = model 8+ pts from the market"),
+                "Matchup": cc.TextColumn(pinned=True, width=110, help="⚠ = model 8+ pts from the market"),
                 "Home win % (blend)": cc.NumberColumn("Home win %", help="Market price nudged by the model (blend). "
                                                                          "The number to use."),
                 "Market home %": cc.NumberColumn("Market %", help="De-vigged DraftKings moneyline"),
@@ -419,7 +445,7 @@ with tab_inj:
     if inj.empty:
         st.write("Injury list unavailable (ESPN).")
     else:
-        teams = st.multiselect("Teams", slate_teams, default=flag_teams or None, key="mp_inj_teams",
+        teams = st.multiselect("Teams", slate_teams, default=flag_teams or None, key=K(f"inj_teams_{day}"),  # per slate: another slate's teams may not be options
                                placeholder="All teams on the slate",
                                help="Defaults to the teams in ⚠ games")
         show = inj[inj["team"].isin(teams or slate_teams)][
