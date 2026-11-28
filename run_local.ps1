@@ -18,7 +18,10 @@ param(
     [switch]$Lan,
     [int]$Port = 8501
 )
-$ErrorActionPreference = "Stop"
+# Windows PowerShell 5.1 turns any stderr output of a native program (e.g. Python warnings) into an
+# error record; with "Stop" that aborts the script. Check $LASTEXITCODE instead.
+$ErrorActionPreference = "Continue"
+function Test-Step($label) { if ($LASTEXITCODE -ne 0) { Write-Warning "$label failed (exit $LASTEXITCODE); continuing with existing data" } }
 $Root = $PSScriptRoot
 Set-Location $Root
 $Py = Join-Path $Root ".venv\Scripts\python.exe"
@@ -43,15 +46,18 @@ if (-not $NoRefresh) {
         if ($LASTEXITCODE -ne 0) { Write-Warning "git pull failed (local changes or diverged branch); using existing data" }
     }
     # Safety net: team files from older pullers had shots/hits summed over ~3 players
-    & $Py src\data\apinhle\repair_box_team.py
+    & $Py -W ignore src\data\apinhle\repair_box_team.py
+    Test-Step "repair_box_team"
     Write-Host "Building dashboard tables (deploy\huggingface\staging_data) ..."
-    & $Py deploy\huggingface\bootstrap_dataset.py --skip-upload | Select-String -Pattern "Error|Traceback|Skipping upload"
+    & $Py -W ignore deploy\huggingface\bootstrap_dataset.py --skip-upload 2>$null | Select-String -Pattern "Error|Traceback|Skipping upload"
+    Test-Step "bootstrap_dataset"
 }
 
 if (-not $NoPredict) {
     $today = [System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, "Eastern Standard Time").ToString("yyyy-MM-dd")
     Write-Host "Predicting slate for $today ..."
-    & $Py packages\nhl_model\nhl_model\scripts\predict_tomorrow.py --date $today --out "outputs\predictions_$today.csv"
+    & $Py -W ignore packages\nhl_model\nhl_model\scripts\predict_tomorrow.py --date $today --out "outputs\predictions_$today.csv"
+    Test-Step "predict_tomorrow"
 }
 
 $env:RINKLYTICS_DATA_DIR = Join-Path $Root "deploy\huggingface\staging_data"
