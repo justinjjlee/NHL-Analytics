@@ -1,18 +1,21 @@
-name: NHL API pull data for game-level stats (games and odds)
+name: NHL API pull data for game-level stats (box, plays, shifts, and summaries)
 
 on:
   schedule:
-    # This runs the workflow daily at 20:00 UTC, which is 3 PM CT during Daylight Saving Time
-    # Only in hockey season months (January to June and October to December)
-    - cron: '0 20 * 1-6,10-12 *'
+    # Runs daily at 09:00 UTC (3:00 AM CST / 4:00 AM CDT), ensuring all late games have concluded
+    # Only in hockey season months (January to June and September to December)
+    - cron: '0 9 * 1-6,9-12 *'
   push:
     branches:
       - main
   workflow_dispatch:
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 jobs:
   update-and-commit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: data-collection
 
     steps:
@@ -20,9 +23,9 @@ jobs:
       uses: actions/checkout@v4
 
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v5
       with:
-        python-version: '3.12'
+        python-version: '3.13'
         cache: 'pip'
 
     - name: Install dependencies
@@ -33,21 +36,33 @@ jobs:
     - name: Run NHL Game Record Data
       run: python src/data/apinhle/data_pull_box.py
 
-    - name: Run NHL Odds Data
-      run: python src/data/apinhle/data_pull_box_odds.py
-
     - name: Run NHL Game-level Summary to Game Records and Season-team Statistics
       if: always()
       run: python src/data/apinhle/data_proc_gameSummary.py
 
-    # For local prod environment only
-    #- name: Run NHL Game-level Play-by-play record data
-    #  if: always()
-    #  run: python src/data/apinhle/data_pull_plays.py
+    - name: Run NHL Game-level Play-by-play record data
+      if: always()
+      run: python src/data/apinhle/data_pull_plays.py
 
-    #- name: Run NHL Shift-level data pull
-    #  if: always()
-    #  run: python src/data/apinhle/data_pull_lines.py
+    - name: Run NHL Player Season Record Data
+      if: always()
+      run: python src/data/apinhle/data_pull_player.py
+
+    - name: Run NHL Expected Goals (xG) and Goaltender GSAx Estimation
+      if: always()
+      run: python src/data/apinhle/data_proc_xg.py
+
+    - name: Run NHL Game-level Play-by-play Shift record data
+      if: always()
+      run: python src/data/apinhle/data_pull_lines.py
+
+    - name: Run NHL Line Shift and L5 Trend Analytics
+      if: always()
+      run: python src/data/apinhle/data_proc_shifts.py
+
+    - name: Run NHL Physical Hits and Sequence Analytics
+      if: always()
+      run: python src/data/apinhle/data_proc_hits.py --incremental
 
     - name: Configure Git
       run: |
@@ -56,17 +71,39 @@ jobs:
 
     - name: Commit and push changes
       run: |
+        # Safeguard: verify no individual file exceeds 90 MB before staging to git
+        oversized=$(find latest/ app/data/ -type f -size +90M 2>/dev/null || true)
+        if [ -n "$oversized" ]; then
+          echo "::error::File(s) exceed 90 MB limit: $oversized"
+          exit 1
+        fi
         git add latest/box/*.csv
-        git add latest/box/*.json
         git add latest/team/season/*.csv
-        git add latest/play/*.csv 
-        if git diff-index --quiet HEAD --; then
+        git add latest/play/*.csv
+        git add latest/player/*.csv
+        git add latest/action/hits/*.csv
+        git add latest/action/shifts/*.csv
+        git add app/data/hit_eda/*.csv
+        git add dev/decision_science/impact_of_hits/data/*.csv
+        if git diff --staged --quiet; then
           echo "No changes to commit"
           exit 0
         else
-          git commit -m 'Automated data update'
-          git pull --rebase origin main
+          git checkout -- .
+          git commit -m 'Automated data update (game stats)'
+          git pull --rebase -X theirs --autostash origin main
           git push
         fi
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Sync updated game records and statistics to Hugging Face Dataset
+      env:
+        HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      run: |
+        if [ -z "$HF_TOKEN" ]; then
+          echo "HF_TOKEN secret not configured, skipping Hugging Face dataset sync."
+          exit 0
+        fi
+        python deploy/huggingface/sync_dataset.py --repo "jjerlee/nhl-analytics" --target box
+

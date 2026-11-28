@@ -14,11 +14,45 @@ def get_data_path(rel_path):
     # Construct the absolute path to the data
     return os.path.join(project_root, rel_path)
 
+def format_odds_value(odds_val):
+    if odds_val is None or pd.isna(odds_val):
+        return ""
+    
+    is_positive = odds_val > 0
+    abs_val = abs(odds_val)
+    
+    if abs_val >= 1000:
+        formatted = f"{int(round(abs_val / 1000.0))}k"
+    else:
+        formatted = f"{int(round(abs_val))}"
+        
+    return f"+{formatted}" if is_positive else f"-{formatted}"
+
+try:
+    from exe.data_loader import load_scoreboard_box_and_odds as load_hf_scoreboard
+except ImportError:
+    try:
+        from data_loader import load_scoreboard_box_and_odds as load_hf_scoreboard
+    except ImportError:
+        load_hf_scoreboard = None
+
+@st.cache_data(max_entries=1, ttl=3600)
 def load_box_scores_and_odds():
     """
-    Load all box score data and betting odds data from the latest/box directory
-    Returns dataframes with the scores, odds, and a list of available dates
+    Load all box score data and betting odds data.
+    Primary: Hugging Face datasets (data/games.parquet and data/odds.parquet).
+    Backup: Local latest/box directory and GitHub repository.
+    Returns dataframes with the scores, odds, and a list of available dates.
     """
+    if load_hf_scoreboard is not None:
+        try:
+            box_df, odds_df, available_dates = load_hf_scoreboard()
+            if box_df is not None and len(available_dates) > 0:
+                return box_df, odds_df, available_dates
+        except Exception:
+            pass
+
+    # Backup: Load directly from local latest/box/ files
     try:
         # Use absolute paths for box score files
         box_dir = get_data_path('latest/box')
@@ -143,20 +177,29 @@ def create_scoreboard_card(iter_home_team, iter_away_team, home_score, away_scor
             """, unsafe_allow_html=True)
         with col2:
             st.markdown(f"<p style='text-align:center; font-weight:bold; margin:5px 0;'>{iter_away_team}</p>", unsafe_allow_html=True)
+        has_both_odds = (
+            home_odds is not None and not pd.isna(home_odds) and
+            away_odds is not None and not pd.isna(away_odds)
+        )
+        has_both_scores = (
+            home_score is not None and not pd.isna(home_score) and
+            away_score is not None and not pd.isna(away_score)
+        )
+
         with col_odds:
-            if away_odds is not None:
+            if away_odds is not None and not pd.isna(away_odds):
                 # Money line 2 - always negative and positive - smaller font
-                if home_odds > away_odds:
-                    odds_str = f"+{int(away_odds)}" if away_odds > 0 else f"{int(away_odds)}"
-                    st.markdown(f"<div style='text-align:center;'><span style='color:#28a745;font-size:12px;'>{odds_str}</span></div>", unsafe_allow_html=True)
+                odds_str = format_odds_value(away_odds)
+                if has_both_odds and home_odds > away_odds:
+                    st.markdown(f"<div style='text-align:center;'><span style='color:#28a745;font-size:12px;white-space:nowrap;'>{odds_str}</span></div>", unsafe_allow_html=True)
                 else:
-                    odds_str = f"+{int(away_odds)}" if away_odds > 0 else f"{int(away_odds)}"
-                    st.markdown(f"<div style='text-align:center;'><span style='font-size:12px;'>{odds_str}</span></div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='text-align:center;'><span style='font-size:12px;white-space:nowrap;'>{odds_str}</span></div>", unsafe_allow_html=True)
         with col_score:
-            if away_score > home_score:
-                st.markdown(f"<p style='color:#28a745;text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{away_score}</p>", unsafe_allow_html=True)
+            score_disp = away_score if (away_score is not None and not pd.isna(away_score)) else ""
+            if has_both_scores and away_score > home_score:
+                st.markdown(f"<p style='color:#28a745;text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{score_disp}</p>", unsafe_allow_html=True)
             else:
-                st.markdown(f"<p style='text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{away_score}</p>", unsafe_allow_html=True)
+                st.markdown(f"<p style='text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{score_disp}</p>", unsafe_allow_html=True)
         
         # Home team row - more compact
         col1, col2, col_odds, col_score = st.columns([0.8, 1, 0.8, 0.6])
@@ -170,19 +213,19 @@ def create_scoreboard_card(iter_home_team, iter_away_team, home_score, away_scor
         with col2:
             st.markdown(f"<p style='text-align:center; font-weight:bold; margin:5px 0;'>{iter_home_team}</p>", unsafe_allow_html=True)
         with col_odds:
-            if home_odds is not None:
+            if home_odds is not None and not pd.isna(home_odds):
                 # Money line 2 - always negative and positive - smaller font
-                if home_odds < away_odds:
-                    odds_str = f"{int(home_odds)}" if home_odds < 0 else f"+{int(home_odds)}"
-                    st.markdown(f"<div style='text-align:center;'><span style='color:#28a745;font-size:12px;'>{odds_str}</span></div>", unsafe_allow_html=True)
+                odds_str = format_odds_value(home_odds)
+                if has_both_odds and home_odds < away_odds:
+                    st.markdown(f"<div style='text-align:center;'><span style='color:#28a745;font-size:12px;white-space:nowrap;'>{odds_str}</span></div>", unsafe_allow_html=True)
                 else:
-                    odds_str = f"{int(home_odds)}" if home_odds < 0 else f"+{int(home_odds)}"
-                    st.markdown(f"<div style='text-align:center;'><span style='font-size:12px;'>{odds_str}</span></div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='text-align:center;'><span style='font-size:12px;white-space:nowrap;'>{odds_str}</span></div>", unsafe_allow_html=True)
         with col_score:
-            if home_score > away_score:
-                st.markdown(f"<p style='color:#28a745;text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{home_score}</p>", unsafe_allow_html=True)
+            score_disp = home_score if (home_score is not None and not pd.isna(home_score)) else ""
+            if has_both_scores and home_score > away_score:
+                st.markdown(f"<p style='color:#28a745;text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{score_disp}</p>", unsafe_allow_html=True)
             else:
-                st.markdown(f"<p style='text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{home_score}</p>", unsafe_allow_html=True)
+                st.markdown(f"<p style='text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{score_disp}</p>", unsafe_allow_html=True)
         
         
 def render_scoreboard():
@@ -199,24 +242,31 @@ def render_scoreboard():
         return
     
     # Initialize session state for date if not already set
-    if 'current_date_idx' not in st.session_state:
+    if 'current_date_idx' not in st.session_state or st.session_state.current_date_idx >= len(available_dates) or st.session_state.current_date_idx < 0:
         st.session_state.current_date_idx = 0
     
-    # Use a simple centered layout for the date selector
-    col_date,_, _ = st.columns([2, 1, 1])
+    # Layout for date selector with navigation arrows
+    col_prev, col_date, col_next, col_latest, _ = st.columns([0.5, 2, 0.5, 1.5, 1.5])
     
-    # Date selector with calendar view
+    # Get current selected date
+    current_date = available_dates[st.session_state.current_date_idx]
+    
+    with col_prev:
+        st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
+        # Left arrow goes back in time (older date, higher index)
+        if st.button("◀", key="prev_day"):
+            if st.session_state.current_date_idx < len(available_dates) - 1:
+                st.session_state.current_date_idx += 1
+                st.rerun()
+    
     with col_date:
-        # Get current selected date
-        current_date = available_dates[st.session_state.current_date_idx]
-        
         # Create calendar date input
         calendar_date = st.date_input(
             "Select Date",
             value=current_date,
             min_value=min(available_dates),
             max_value=max(available_dates),
-            key="calendar_date_picker"
+            key=f"calendar_date_picker_{st.session_state.current_date_idx}"
         )
         
         # Update index when date is selected from calendar
@@ -225,6 +275,23 @@ def render_scoreboard():
             closest_idx = find_closest_date_idx(available_dates, calendar_date)
             if closest_idx is not None:
                 st.session_state.current_date_idx = closest_idx
+                st.rerun()
+                
+    with col_next:
+        st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
+        # Right arrow goes forward in time (newer date, lower index)
+        if st.button("▶", key="next_day"):
+            if st.session_state.current_date_idx > 0:
+                st.session_state.current_date_idx -= 1
+                st.rerun()
+
+    with col_latest:
+        st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
+        # Jump to most recent available date
+        if st.button("Latest Game", key="latest_day"):
+            if st.session_state.current_date_idx != 0:
+                st.session_state.current_date_idx = 0
+                st.rerun()
     
     # Get the selected date based on current index
     selected_date = available_dates[st.session_state.current_date_idx]
@@ -267,8 +334,8 @@ def render_scoreboard():
                     create_scoreboard_card(
                         iter_home_team=game['tricode_for'],
                         iter_away_team=game['tricode_against'],
-                        home_score=int(game['metric_score_for']),
-                        away_score=int(game['metric_score_against']),
+                        home_score=int(game['metric_score_for']) if pd.notna(game.get('metric_score_for')) else None,
+                        away_score=int(game['metric_score_against']) if pd.notna(game.get('metric_score_against')) else None,
                         game_date=game['date'],
                         game_status=game["period_ending"],
                         home_odds=home_odds,

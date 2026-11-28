@@ -1,42 +1,20 @@
-# Unified requirements for NHL-Analytics + nhl_model
-# Consolidates dependencies from:
-# - packages/nhl_model/nhl_model/requirements.txt
-# - app/requirements.txt
-# - src/requirements/requirements.txt
-
-# Core scientific & data processing
-numpy>=1.26.0
+# Core dependencies for Rinklytics Streamlit Dashboard (Streamlit Cloud & Hugging Face Spaces)
+streamlit>=1.45.0
+streamlit-folium>=0.23.0
+folium>=0.18.0
 pandas>=2.2.0
+numpy>=1.26.0
+pyarrow>=15.0.0
+duckdb>=1.0.0
 scipy>=1.13.0
 scikit-learn>=1.5.0
-
-# ML & modeling
-joblib
-xgboost
-
-# Data handling & storage
-duckdb>=1.0.0
-xarray>=2024.7.0
-h5py>=3.11.0
-
-# Visualization & plotting
 matplotlib>=3.9.0
 seaborn>=0.13.0
 plotly>=5.23.0
-folium>=0.14.0
-dash>=2.17.0
-
-# Web & API
-requests>=2.32.0
-flask>=3.0.0
-streamlit>=1.45.0
-streamlit-folium>=0.15.0
-
-# Utilities
-pyyaml
-tqdm>=4.66.0
-python-dateutil>=2.9.0
-pytz>=2024.1
-
-# Optional: uncomment to use
-# hockey-rink>=0.1.0
+requests>=2.31.0
+certifi>=2026.10.23
+filelock>=4.2.4
+pydantic>=2.0.0
+huggingface_hub>=0.23.0
+transformers>=4.40.0
+accelerate>=0.28.0

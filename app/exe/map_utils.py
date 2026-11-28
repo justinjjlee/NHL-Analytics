@@ -7,6 +7,14 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 
+try:
+    from exe.data_loader import load_map_dataset
+except ImportError:
+    try:
+        from data_loader import load_map_dataset
+    except ImportError:
+        load_map_dataset = None
+
 def get_data_path(rel_path):
     """Helper function to get correct data paths regardless of run location"""
     # Start with the current file location
@@ -16,8 +24,17 @@ def get_data_path(rel_path):
     # Construct the absolute path
     return os.path.join(project_root, 'app', 'data', rel_path)
 
+@st.cache_data(max_entries=1, ttl=3600)
 def load_map_data():
-    """Load the necessary data for the map visualization with proper path handling"""
+    """Load the necessary data for the map visualization with GitHub link fallback"""
+    if load_map_dataset is not None:
+        try:
+            df = load_map_dataset()
+            if df is not None and not df.empty:
+                return df
+        except Exception:
+            pass
+
     try:
         # Use absolute paths for data files
         teamlist_locations_path = get_data_path('teamlist_locations_distance_meters.csv')
@@ -67,9 +84,7 @@ def render_team_map(df, home_team="", away_team="", refresh_button=False, travel
     # Show all team logos if no teams are selected
     if (home_team == "" and away_team == "") or refresh_button:
         # Show all team logos
-        tempdf = df.drop_duplicates(subset="tricode_home")
-        tempdf.sort_values(by="tricode_home", ascending=True, inplace=True)
-        tempdf.reset_index(drop=True, inplace=True)
+        tempdf = df.drop_duplicates(subset="tricode_home").sort_values(by="tricode_home", ascending=True).reset_index(drop=True)
         
         for index, row in tempdf.iterrows():
             home_geo = json.loads(row["geometry_home"])  # Convert GeoJSON to dict

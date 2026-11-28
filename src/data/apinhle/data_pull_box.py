@@ -5,41 +5,44 @@ import pandas as pd
 import numpy as np
 import requests
 import time
-import os
 import datetime
 # Functions to process box scores
 #from src.data.apinhle.function.procs_boxscore import *
 from function.procs_boxscore import *
+from config import get_box_dir, get_team_dir, get_teamlist_path, get_current_season_year
+import os
+
+BOX_DIR = get_box_dir()
+TEAM_DIR = get_team_dir()
 
 # Ping and pull data from NHL API
 # ---------------------------------------------------
 # Team codes for the list pull
-teamcode = pd.read_csv(f"./latest/team/teamlist.csv")
+teamcode = pd.read_csv(get_teamlist_path())
 
 # %% Settings
 
-# Get current date
-yr_now = datetime.datetime.today().year
-mo_now = datetime.datetime.today().month
-dy_now = datetime.datetime.today().day
+iter_year = get_current_season_year()
+print(f"Iterative season: {iter_year}")
+# In case you need to pull all historical/vintage data going back to 2013
+iter_years = []
+for y in range(2013, iter_year + 1):
+    if not (os.path.exists(f"{BOX_DIR}/{y}_box.csv") and os.path.exists(f"{BOX_DIR}/{y}_box_team.csv")):
+        iter_years.append(y)
 
-# Select starting year for season to pull.
-#   Until the following season starts, always pull the current/past eyar
-if (mo_now > 10) | ((mo_now == 10) & (dy_now > 3)): 
-    # Season starts on October - start with regular season since pre season games don't have full data
-    #   Start the regular season data pull on 10/15
-    # Then the season marks starts in the previous calendar year
-    iter_year = yr_now
-else:
-    # iter year starts from previous 
-    iter_year = yr_now - 1
+if not iter_years:
+    iter_years.append(iter_year)
+def safe_get(url, max_retries=5, timeout=15):
+    for attempt in range(max_retries):
+        try:
+            r = requests.get(url, timeout=timeout)
+            if r.status_code == 200:
+                return r
+        except Exception as e:
+            print(f"Network retry {attempt+1}/{max_retries} for {url}: {e}")
+            time.sleep(2 * (attempt + 1))
+    return None
 
-# Overrides for repairing past seasons, e.g.
-#   NHL_SEASONS="2024 2025" NHL_BACKFILL=1 python src/data/apinhle/data_pull_box.py
-# NHL_BACKFILL=1 re-pulls every completed game's box score, replacing saved rows.
-iter_years = [int(s) for s in os.environ.get("NHL_SEASONS", str(iter_year)).split()]
-backfill = os.environ.get("NHL_BACKFILL") == "1"
-print(f"Seasons: {iter_years}  backfill={backfill}")
 # %%
 for iter_year in iter_years:
 
@@ -51,11 +54,12 @@ for iter_year in iter_years:
 
     for iter_team in teamcode.tricode:
         try:
-            time.sleep(1)
+            time.sleep(0.5)
             iter_sesn = str(iter_year) + str(iter_year+1)
 
-            r = requests.get(url='https://api-web.nhle.com/v1/club-schedule-season/'
-                            + iter_team + "/" + iter_sesn)
+            r = safe_get('https://api-web.nhle.com/v1/club-schedule-season/' + iter_team + "/" + iter_sesn)
+            if r is None:
+                continue
             data = r.json()
             data = pd.json_normalize(data['games'])
             # Filter out columns and rows
@@ -154,15 +158,15 @@ for iter_year in iter_years:
 
     #   In order to save the API pull time, I only need to pull records
     #   Not currently pulled and saved
-    path_box = f"./latest/box/{iter_year}_box.csv"
-    if os.path.exists(path_box) and not backfill:
-        game_list_last = pd.read_csv(path_box)
-        # Pick up games with newest data points
-        inx_gamesnodata = game_list.loc[~game_list["gameid"].isin(game_list_last["gameid"]), "gameid"]
-    else:
-        # New season or backfill: pull everything
+    try:
+        if not os.path.exists(f"{BOX_DIR}/{iter_year}_box_team.csv"):
+            inx_gamesnodata = game_list["gameid"]
+        else:
+            game_list_last = pd.read_csv(f"{BOX_DIR}/{iter_year}_box.csv")
+            inx_gamesnodata = game_list.loc[~game_list["gameid"].isin(game_list_last["gameid"]), "gameid"]
+    except:
+        # New season, create 
         inx_gamesnodata = game_list["gameid"]
-    print(f"Season {iter_year}: {len(inx_gamesnodata)} box scores to pull")
 
     # If there is a data to pull
     if len(inx_gamesnodata) != 0:
@@ -174,15 +178,11 @@ for iter_year in iter_years:
         for iter_game in inx_gamesnodata: # if pulling all
             print(f"Pulling {iter_game}")
             # Maybe wait a minute?
-            time.sleep(1)
+            time.sleep(0.5)
             # Call data
-            for attempt in range(4):
-                r = requests.get(url='https://api-web.nhle.com/v1/gamecenter/'
-                                    + str(iter_game) + "/boxscore", timeout=30)
-                if r.status_code == 200:
-                    break
-                time.sleep(5 * (attempt + 1))  # back off on 429/5xx
-            r.raise_for_status()
+            r = safe_get('https://api-web.nhle.com/v1/gamecenter/' + str(iter_game) + "/boxscore")
+            if r is None:
+                continue
             data = r.json()
 
             team_stat_empty = []
@@ -198,9 +198,9 @@ for iter_year in iter_years:
                 temp_team['gameid'] = iter_game
                 temp_team['teamloc'] = teamloc
                 # Save team information
-                # Scalars, not 1-row Series: assigning a Series below aligns on index and
-                # tagged only the first player of each position group, so team shots/hits
-                # were summed over ~3 players (2024-25 onward: ~3 shots/game instead of ~30).
+                # Scalars, not 1-row Series: assigning a Series aligns on index and tagged only the
+                # first player of each position group, so team shots/hits were summed over ~3
+                # players (team files showed ~3 shots/game instead of ~30).
                 teamid  = data[iter_team]['id']
                 teamtri = data[iter_team]['abbrev']
 
@@ -288,28 +288,29 @@ for iter_year in iter_years:
         # Save data for team-level statistics
         # ---------------------------------------------------
         # Attach the past data
-        # Previously: the player path was missing "/box/" (and the player file has no gameIdx
-        # column), so the read always failed and the except branch wrote ONLY the newly pulled
-        # games - each daily run overwrote the season's history. The merged frame was never saved.
-        path_player = f"./latest/box/{iter_year}_box_player.csv"
-        path_team   = f"./latest/box/{iter_year}_box_team.csv"
-        if os.path.exists(path_player):
-            df_player = pd.read_csv(path_player, parse_dates=['gameDate'], low_memory=False)
-            df_box_player = pd.concat([df_player[~df_player['gameid'].isin(df_box_player['gameid'])], df_box_player],
-                                      ignore_index=True)
-        if os.path.exists(path_team):
-            df_team = pd.read_csv(path_team, parse_dates=['gameDate'], index_col='gameIdx')
-            df_box_team = pd.concat([df_team[~df_team['gameid'].isin(df_box_team['gameid'])], df_box_team])
-        df_box_player.to_csv(path_player, index=False)
-        df_box_team.to_csv(path_team)
+        try:
+            # Load the previous data, if exist
+            df_player = pd.read_csv(f"{BOX_DIR}/{iter_year}_box_player.csv",
+                                    parse_dates = ['gameDate'])
+            df_team   = pd.read_csv(f"{BOX_DIR}/{iter_year}_box_team.csv",
+                                    parse_dates = ['gameDate'], 
+                                    index_col = 'gameIdx')
+            df_box_player = pd.concat([df_player, df_box_player], ignore_index=True)
+            df_box_team   = pd.concat([df_team, df_box_team])
+        except FileNotFoundError:
+            # File does not exist yet (first pull of the season)
+            pass
+
+        # Save data for player-level & team-level statistics
+        df_box_player.to_csv(f"{BOX_DIR}/{iter_year}_box_player.csv", index=False)
+        df_box_team.to_csv(f"{BOX_DIR}/{iter_year}_box_team.csv")
 
         # Save 'games" and "game_list"
         #   Game records are full list pulled by 
-        games.to_csv(f"./latest/box/{iter_year}_gamelist_raw.csv", index=False)
-        game_list.to_csv(f"./latest/box/{iter_year}_box.csv", index=False)
+        games.to_csv(f"{BOX_DIR}/{iter_year}_gamelist_raw.csv", index=False)
+        game_list.to_csv(f"{BOX_DIR}/{iter_year}_box.csv", index=False)
     else:
-        # No data to pull, exit
-        print("Error occured. Maybe due to off-season or script error. Please confirm.")
-        None
+        # No new completed games to pull
+        print(f"No new completed games to pull for season {iter_year}. Data is up to date.")
 
 print("au revoir.")

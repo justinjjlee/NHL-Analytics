@@ -1,0 +1,19 @@
+============================================================
+DIEBOLD-MARIANO PAIRWISE PREDICTABILITY TESTS
+============================================================
+
+Evaluates whether point-differences in Brier score residuals
+between models are statistically significant.
+
+DM Test: prob_home_shin vs prob_home_process
+Mean Loss Diff: -0.001954 | T-stat: -1.9766 | P-val: 4.8104e-02
+Result: prob_home_shin is systematically superior.
+
+DM Test: prob_home_shin vs prob_home_bors
+Mean Loss Diff: -0.007872 | T-stat: -4.0573 | P-val: 4.9864e-05
+Result: prob_home_shin is systematically superior.
+
+DM Test: prob_home_elo vs prob_home_bors
+Mean Loss Diff: -0.098608 | T-stat: -50.9722 | P-val: 0.0000e+00
+Result: prob_home_elo is systematically superior.
+

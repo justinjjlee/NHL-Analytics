@@ -6,6 +6,7 @@ All features are pre-game: built from games strictly before the one being predic
   goalie_gsaa_{home,away}     : starter's shrunk save% minus league save%, times 30 shots
                                 (~ goals saved above average per game), from all prior appearances
   goalie_known_{home,away}    : 1 if the starter came from the box score / an override, 0 if projected
+  xg_share_form_{home,away}   : (optional, needs team_xg) EWMA of expected-goals share, same shrinkage
 
 For unplayed games the starter is not known from box scores. Pass `starters` (game_pk ->
 (home_goalie_id, away_goalie_id)) once lineups are confirmed. Otherwise the team's most
@@ -24,6 +25,7 @@ SV_PRIOR_SHOTS = 1000.0  # shrinkage: a goalie needs ~1000 shots before his reco
 SHOT_HALFLIFE = 15.0
 SHOT_PRIOR_GAMES = 8.0
 STAT_FEATURES = ["shot_share_diff", "goalie_gsaa_diff"]
+XG_FEATURES = ["xg_share_diff"]
 
 
 def load_player_box(box_dir) -> pd.DataFrame:
@@ -35,6 +37,29 @@ def load_player_box(box_dir) -> pd.DataFrame:
     if not frames:
         return pd.DataFrame(columns=["playerId", "position", "gameid", "teamloc", "sog", "starter", "saves", "shotsAgainst"])
     return pd.concat(frames, ignore_index=True).drop_duplicates(["gameid", "playerId"])
+
+
+def load_team_xg(box_dir) -> pd.DataFrame:
+    """Per-game team xG from latest/box/*_box_team.csv (columns added by upstream's xG processor).
+    Returns one row per gameid with xg_home / xg_away."""
+    frames = []
+    for f in sorted(Path(box_dir).glob("*_box_team.csv")):
+        t = pd.read_csv(f, usecols=lambda c: c in ("gameid", "teamloc", "xg"), low_memory=False)
+        if "xg" in t:
+            frames.append(t)
+    if not frames:
+        return pd.DataFrame(columns=["gameid", "xg_home", "xg_away"])
+    t = pd.concat(frames).dropna().drop_duplicates(["gameid", "teamloc"])
+    w = t.pivot(index="gameid", columns="teamloc", values="xg")
+    return w.rename(columns={"home": "xg_home", "away": "xg_away"}).reset_index()
+
+
+def _share_form(logs: pd.DataFrame, f: str, a: str) -> pd.Series:
+    """Prior-only EWMA of f/(f+a) per team-season, shrunk toward 0.5."""
+    grp = logs.assign(_share=logs[f] / (logs[f] + logs[a])).groupby(["team", "season"], sort=False)["_share"]
+    n = grp.transform(lambda s: s.shift().notna().cumsum())
+    ew = grp.transform(lambda s: s.shift().ewm(halflife=SHOT_HALFLIFE, ignore_na=True).mean())
+    return (ew.fillna(0.5) * n + 0.5 * SHOT_PRIOR_GAMES) / (n + SHOT_PRIOR_GAMES)
 
 
 def team_game_stats(players: pd.DataFrame) -> pd.DataFrame:
@@ -51,7 +76,8 @@ def _gsaa(prior_saves, prior_sa):
 
 
 def add_shot_goalie_features(df: pd.DataFrame, players: pd.DataFrame,
-                             starters: Optional[Dict[int, Tuple[int, int]]] = None) -> pd.DataFrame:
+                             starters: Optional[Dict[int, Tuple[int, int]]] = None,
+                             team_xg: Optional[pd.DataFrame] = None) -> pd.DataFrame:
     """df must already be sorted/prepared by features.build_features (has season, game_date, b2b_*)."""
     df = df.copy()
     tg = team_game_stats(players) if len(players) else pd.DataFrame(columns=["gameid", "teamloc", "sog", "starter_id"])
@@ -62,21 +88,28 @@ def add_shot_goalie_features(df: pd.DataFrame, players: pd.DataFrame,
             wide[c] = np.nan
     df = df.merge(wide[["sog_home", "sog_away", "starter_id_home", "starter_id_away"]],
                   left_on="game_pk", right_index=True, how="left")
+    use_xg = team_xg is not None and len(team_xg) > 0
+    if use_xg:
+        idx = df.index
+        df = df.merge(team_xg[["gameid", "xg_home", "xg_away"]], left_on="game_pk", right_on="gameid",
+                      how="left").drop(columns="gameid")
+        df.index = idx
+    else:
+        df["xg_home"] = df["xg_away"] = np.nan
     played = df["home_score"].notna() & df["away_score"].notna()
-    df.loc[~played, ["sog_home", "sog_away"]] = np.nan
+    df.loc[~played, ["sog_home", "sog_away", "xg_home", "xg_away"]] = np.nan
 
     # ---- shot share form (season reset, prior-only) ----
     logs = pd.concat([
         pd.DataFrame({"row": df.index, "team": df["home_team"], "season": df["season"], "d": df["game_date"],
-                      "sf": df["sog_home"], "sa": df["sog_away"], "side": "home"}),
+                      "sf": df["sog_home"], "sa": df["sog_away"], "xf": df["xg_home"], "xa": df["xg_away"],
+                      "side": "home"}),
         pd.DataFrame({"row": df.index, "team": df["away_team"], "season": df["season"], "d": df["game_date"],
-                      "sf": df["sog_away"], "sa": df["sog_home"], "side": "away"}),
+                      "sf": df["sog_away"], "sa": df["sog_home"], "xf": df["xg_away"], "xa": df["xg_home"],
+                      "side": "away"}),
     ]).sort_values(["d", "row"], kind="mergesort")
-    logs["share"] = logs["sf"] / (logs["sf"] + logs["sa"])
-    grp = logs.groupby(["team", "season"], sort=False)["share"]
-    n = grp.transform(lambda s: s.shift().notna().cumsum())
-    ew = grp.transform(lambda s: s.shift().ewm(halflife=SHOT_HALFLIFE, ignore_na=True).mean())
-    logs["shot_share_form"] = (ew.fillna(0.5) * n + 0.5 * SHOT_PRIOR_GAMES) / (n + SHOT_PRIOR_GAMES)
+    logs["shot_share_form"] = _share_form(logs, "sf", "sa")
+    logs["xg_share_form"] = _share_form(logs, "xf", "xa")
 
     # ---- starters: actual (played / override) or projected ----
     logs["starter"] = np.where(logs["side"] == "home", df.loc[logs["row"], "starter_id_home"].to_numpy(),
@@ -106,12 +139,14 @@ def add_shot_goalie_features(df: pd.DataFrame, players: pd.DataFrame,
     for side in ("home", "away"):
         part = logs[logs["side"] == side].drop_duplicates("row").set_index("row")
         df[f"shot_share_form_{side}"] = part["shot_share_form"]
+        df[f"xg_share_form_{side}"] = part["xg_share_form"]
         df[f"goalie_gsaa_{side}"] = part["gsaa"]
         df[f"goalie_known_{side}"] = part["known"].astype(int)
         df[f"goalie_id_{side}"] = part["starter"]
     df["shot_share_diff"] = df["shot_share_form_home"] - df["shot_share_form_away"]
     df["goalie_gsaa_diff"] = df["goalie_gsaa_home"] - df["goalie_gsaa_away"]
-    return df
+    df["xg_share_diff"] = df["xg_share_form_home"] - df["xg_share_form_away"]
+    return df.drop(columns=["xg_home", "xg_away"])
 
 
 def _project_starters(logs: pd.DataFrame, df: pd.DataFrame) -> pd.DataFrame:

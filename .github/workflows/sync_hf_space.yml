@@ -1,0 +1,44 @@
+name: Sync to Hugging Face Space
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["NHL API pull data for game-level stats (box, plays, shifts, and summaries)"]
+    types: [completed]
+  schedule:
+    # Daily at 10:00 UTC during hockey season (1 hour after the 9:00 UTC data pull)
+    - cron: '0 10 * 1-6,9-12 *'
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  sync-to-hf-space:
+    runs-on: ubuntu-24.04
+    environment: data-collection
+    # Only run on successful completion if triggered by workflow_run
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          pip install huggingface_hub
+
+      - name: Deploy to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "HF_TOKEN secret not configured, skipping deployment."
+            exit 0
+          fi
+          python deploy/huggingface/spaces_rinklytics.py --repo "jjerlee/rinklytics" --no-wait

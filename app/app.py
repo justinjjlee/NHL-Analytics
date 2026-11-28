@@ -1,7 +1,7 @@
 '''
-    NHL Analytics Application
+    NHL Analytics Application (Rinklytics Dashboard)
     
-    To Start Locally: Turn on the server in terminal and run this code
+    To Start Locally:
         ~ % cd Documents 
         Documents % cd Github/NHL-Analytics/app 
         app % streamlit run app.py
@@ -9,6 +9,13 @@
 
 import streamlit as st
 import os
+import importlib
+import i18n
+try:
+    importlib.reload(i18n)
+except Exception:
+    pass
+from i18n import t
 
 # Set page configuration
 st.set_page_config(
@@ -39,6 +46,36 @@ st.markdown("""
     .st-emotion-cache-18ni7ap {
         background-color: #CE0E2D !important;
     }
+
+    /* Widen selectboxes & popover menus to show full text without truncation */
+    div[data-baseweb="select"] {
+        min-width: 100% !important;
+    }
+    div[data-baseweb="select"] > div {
+        white-space: normal !important;
+        text-overflow: clip !important;
+        overflow: visible !important;
+        min-height: 42px !important;
+    }
+    div[data-baseweb="select"] span {
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+    }
+    div[data-baseweb="popover"] {
+        min-width: max-content !important;
+        max-width: 95vw !important;
+    }
+    div[data-baseweb="popover"] ul[role="listbox"] {
+        min-width: max-content !important;
+        max-width: 95vw !important;
+    }
+    div[data-baseweb="popover"] li[role="option"] {
+        white-space: normal !important;
+        word-break: break-word !important;
+        line-height: 1.4 !important;
+        padding: 8px 12px !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -48,30 +85,48 @@ def get_asset_path(rel_path):
     current_dir = os.path.dirname(os.path.abspath(__file__))
     return os.path.join(current_dir, "assets", rel_path)
 
-# Define pages for navigation
-HOME = st.Page(page="views/home.py", title="Home", default=True)
-TEAM_MAP = st.Page(page="views/teams_map.py", title="Team Locations & Travel Distance")
-SCOREBOARD = st.Page(page="views/scoreboard.py", title="Scoreboard")
-SKATERS = st.Page(page="views/magnifiques_patineuses.py", title="Les magnifiques patineuses")
-BLOCKING_SHOTS = st.Page(page="views/blocking_shots.py", title="The Valor of Blocking Shots")
-ABOUT = st.Page(page="views/about.py", title="About")
+# Initialize language state
+if 'lang' not in st.session_state:
+    st.session_state.lang = 'EN'
+
+# Sidebar language toggle
+st.sidebar.radio(
+    "Language / Langue", 
+    ["EN", "FR"], 
+    key="lang"
+)
+
+# Define pages for navigation with constant url_path to preserve selection across languages
+HOME = st.Page(page="views/home.py", title=t("nav_home"), url_path="home", default=True)
+ZAMBONI = st.Page(page="views/zamboni.py", title=t("nav_zamboni"), url_path="agent-zamboni")
+TEAM_MAP = st.Page(page="views/teams_map.py", title=t("nav_team_map"), url_path="teams-map")
+SCOREBOARD = st.Page(page="views/scoreboard.py", title=t("nav_scoreboard"), url_path="scoreboard")
+GAME_RECAPS = st.Page(page="views/game_recaps.py", title=t("nav_game_recaps"), url_path="game-recaps")
+TEAM_SEASON_STATS = st.Page(page="views/team_season_stats.py", title=t("nav_team_season"), url_path="team-season-stats")
+REBUILD_TRACKER = st.Page(page="views/rebuild_tracker.py", title=t("nav_rebuild_tracker"), url_path="rebuild-tracker")
+SKATERS = st.Page(page="views/magnifiques_patineuses.py", title=t("nav_mag_patineuses"), url_path="magnifiques-patineuses")
+BLOCKING_SHOTS = st.Page(page="views/blocking_shots.py", title=t("nav_blocking_shots"), url_path="blocking-shots")
+HIT_IMPACT = st.Page(page="views/hit_impact.py", title=t("nav_hit_impact"), url_path="hit-impact")
+SKATER_STATS = st.Page(page="views/skater_stats.py", title=t("nav_skater_stats"), url_path="skater-stats")
+GOALIE_STATS = st.Page(page="views/goalie_stats.py", title=t("nav_goalie_stats"), url_path="goalie-stats")
 
 # Add logo at the top
 #st.image(get_asset_path("img_main.jpeg"), width=120)
 
 # Create navigation
 pages = {
-    "Bienvenue": [HOME, ABOUT],
-    "Team": [SCOREBOARD, TEAM_MAP],
-    "Skaters": [SKATERS, BLOCKING_SHOTS],
+    t("nav_bienvenue"): [HOME, ZAMBONI],
+    t("nav_team"): [SCOREBOARD, GAME_RECAPS, TEAM_MAP, TEAM_SEASON_STATS, REBUILD_TRACKER],
+    t("nav_skaters"): [SKATER_STATS, GOALIE_STATS, SKATERS],
+    t("nav_action"): [BLOCKING_SHOTS, HIT_IMPACT],
 }
 pg = st.navigation(pages)
 pg.run()
 
 # Footer styling 
-st.markdown("""
+st.markdown(f"""
 <hr style="border: none; height: 2px; background-color: #cf8a00; margin-top: 25px; margin-bottom: 10px;">
 <div style="text-align: center; color: #666; font-size: 12px;">
-    Created by JJ - data scientist by day, and hockey enthusiast all day.
+    {t("footer_created_by")}
 </div>
 """, unsafe_allow_html=True)

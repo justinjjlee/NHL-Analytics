@@ -1,0 +1,17 @@
+============================================================
+MINCER-ZARNOWITZ FORECAST RATIONALITY TESTS
+============================================================
+
+Null Hypothesis: Intercept is 0 and slope is 1 (forecast is perfectly rational).
+High Wald stat p-value means we cannot reject efficiency map.
+
+--- Mincer-Zarnowitz: Shin Corrected Market ---
+Alpha (bias): 0.2632 (p-val: 0.0000)
+Beta (calibration): 0.5699
+Joint Wald Test P-Value: 1.0595e-82
+
+--- Mincer-Zarnowitz: Process Based Forecast ---
+Alpha (bias): 0.5902 (p-val: 0.0000)
+Beta (calibration): -0.0536
+Joint Wald Test P-Value: 2.7760e-13
+

@@ -5,6 +5,7 @@ __pycache__/
 .DS_store
 .conda
 credentials.json
+.env
 
 # Package requirement control
 all_packages.txt
@@ -20,3 +21,27 @@ logs/
 *.joblib
 .pytest_cache/
 .venv/
+.databricks
+GEMINI.md
+/.vscode
+databricks.yml
+__builtins__.pyi
+dev/decision_science/impact_of_hits/REVIEW.md
+dev/decision_science/impact_of_hits/data/df_master.parquet
+dev/decision_science/impact_of_hits/data/base_model.pt
+dev/decision_science/impact_of_hits/data/B_samples.npy
+
+BLOG_POST.md
+
+# AI agent local cache & skill directories
+.agents/
+.claude/
+
+# Hugging Face Dataset local staging directory
+deploy/huggingface/staging_data/
+deploy/huggingface/staging_sync/
+deploy/huggingface/staging_*/
+
+# Unused package init files
+deploy/**/__init__.py
+deploy/__init__.py

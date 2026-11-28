@@ -2,21 +2,41 @@ import streamlit as st
 import pandas as pd
 import os
 import plotly.graph_objects as go
+from i18n import t
 
 def get_data_path(rel_path):
-    """Helper function to get correct data paths regardless of run location"""
-    # Start with the app directory
-    app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    # Go up to the repository root
+    """Helper function to get correct data paths regardless of run location."""
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    app_dir = os.path.dirname(current_dir)
     repo_root = os.path.dirname(app_dir)
-    # Navigate to the data file
-    return os.path.join(repo_root, "dev", "decision_science", "plays_blockingShots", rel_path)
 
+    candidate_paths = [
+        # Standard repository root relative path: app/views/ -> repo_root
+        os.path.join(repo_root, "dev", "decision_science", "plays_blockingShots", rel_path),
+        # Working directory relative path
+        os.path.join(os.getcwd(), "dev", "decision_science", "plays_blockingShots", rel_path),
+        # Direct relative path from views directory
+        os.path.abspath(os.path.join(current_dir, "..", "..", "dev", "decision_science", "plays_blockingShots", rel_path)),
+        # Fallback to app data or assets if bundled
+        os.path.join(app_dir, "data", os.path.basename(rel_path)),
+        os.path.join(app_dir, "assets", os.path.basename(rel_path)),
+    ]
+
+    for candidate in candidate_paths:
+        if os.path.exists(candidate):
+            return candidate
+
+    return candidate_paths[0]
+
+@st.cache_data(max_entries=1, ttl=3600)
 def create_sankey_diagram():
     """Create and return the Sankey diagram figure"""
     try:
-        # Load the data into a pandas dataframe
-        df = pd.read_csv(get_data_path("result/table - sequence blocked shot stats.csv"))
+        # Load the data into a pandas dataframe with GitHub raw fallback
+        data_path = get_data_path("result/table - sequence blocked shot stats.csv")
+        if not os.path.exists(data_path):
+            data_path = "https://raw.githubusercontent.com/justinjjlee/NHL-Analytics/main/dev/decision_science/plays_blockingShots/result/table%20-%20sequence%20blocked%20shot%20stats.csv"
+        df = pd.read_csv(data_path)
         
         # If the file doesn't exist, display a message
         if df.empty:
@@ -214,38 +234,35 @@ def create_sankey_diagram():
         return None
 
 def show():
-    st.title("The Valor of Blocking Shots")
     
-    st.markdown("""
-    This analysis examines sequense of plays after a player blocks a shot. The insights from this analysis can help teams assess 
-    the effectiveness and value of of shot-blocking strategies,
-    and potentially reacting and adjusting strategies based on the speed/transition of each game.
+    # ==========================================
+    # Application layout
+    # ==========================================
+    st.title(t("bs_title"))
     
-    *Based on the analysis documented in ["Human Shields on Ice: The Valor of Blocking Shots"](https://medium.com/@thinkingjustin/human-shields-on-ice-the-valor-of-blocking-shots-2d55e2f0482c)*
-    """)
+    st.markdown(t("bs_intro"))
     
     # Create tabs for different analyses
     tabs = st.tabs(["Interactive Flow Diagram", "Analysis Findings"])
     
     with tabs[0]:
-        st.subheader("Plays After Shot Blocks")
-        st.markdown("""
-        The Sankey diagram below visualizes the flow of events after a player blocks a shot. The interactive chart can be interepreted in order (left to right):
-        - **Posture of the Shot-Blocking Team**: The initial posture of the team that blocked the shot.
-        - **The Next Action**: The team that performed the next action after the block.
-        - **Action Category**: The general category of the subsequent action (e.g., shot, goal, hit).
-        - **Action Type**: The pecific type of the subsequent action (e.g., shot on goal, blocked shot, missed shot).
-        """)
+        st.subheader(t("bs_sub_track"))
+        st.markdown(t("bs_desc"))
+        
         # Create the Sankey diagram
         fig = create_sankey_diagram()
         
         if fig:
             # Display the plot
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
             
-            st.caption("""
-            The diagram is based on play-by-play level data of 2022-2023 and 2023-2024 regular seasons. The data can be updated
-            using the published code (see the Key Findings section).
+            st.caption(t("bs_caption_1"))
+            
+            # Additional context or interpretation
+            st.markdown(f"""
+            {t("bs_p_1")}
+            
+            {t("bs_p_2")}
             """)
         else:
             # If there was an error loading the data

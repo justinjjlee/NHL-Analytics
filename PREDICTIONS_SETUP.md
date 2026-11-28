@@ -1,131 +1,98 @@
-# Prediction Workflow - Setup & Troubleshooting
+# NHL game predictions (`packages/nhl_model`)
 
-## Current Status (Dec 22, 2025)
+## TL;DR
 
-**Issue:** The NHL API (`statsapi.web.nhl.com`) is not accessible from this network.
+- Moneyline, totals and goal-differential predictions for any date's slate, trained only on games played before that date.
+- Benchmarked against de-vigged DraftKings pre-game lines. **The model is close to the market but has not shown a reliable edge.**
+  Treat its output as a second opinion, not a betting signal.
 
-**Solution:** A mock prediction script has been created for testing. Live predictions will work once network access is available.
+## Run it
 
----
-
-## Mock Predictions (Testing Only)
-
-To generate synthetic predictions for testing:
+From the repo root:
 
 ```bash
-.\.venv\Scripts\python.exe mock_predictions.py
+pip install -r requirements.txt
+python packages/nhl_model/nhl_model/scripts/predict_tomorrow.py --date 2026-11-29
+# optional: confirmed starting goalies (columns game_pk,home_goalie_id,away_goalie_id)
+python packages/nhl_model/nhl_model/scripts/predict_tomorrow.py --date 2026-11-29 --starters starters.csv
 ```
 
-Output: `outputs/predictions_mock_2025-12-23.csv`
+- Output goes to `outputs/predictions_<date>.csv`. Columns include `pred_home_win_prob`, `pred_total_goals`, `pred_goal_diff`, the projected goalies and `goalie_known_*`.
+- `scheduled_predictions.py` runs the same thing for today.
 
----
+### Data sources
 
-## Live Predictions (When Network is Available)
+- **Schedule and scores:** `api-web.nhle.com`, with ESPN as fallback. `statsapi.web.nhl.com` was retired in 2023.
+- **Shots, goalies and xG:** `latest/box/*_box_player.csv` and `*_box_team.csv`, which are kept current by the repo's GitHub Actions.
 
-Once you can access the NHL API, run:
+### Starting goalies
+
+- When `--starters` is not given, each team's starter is **projected**: the most frequent starter in its last 10 games, or the backup on the second night of a back-to-back.
+- The market prices the confirmed starter, so pass `--starters` once lineups are known.
+
+## What the model uses
+
+All features are pre-game: they are built only from earlier games, and season stats reset each season.
+
+| Feature | Notes |
+|---|---|
+| Elo | Home-ice advantage, margin-of-victory multiplier, 25% regression to the mean between seasons |
+| Goals for/against form | EWMA with a 10-game half-life, shrunk toward the league mean early in a season |
+| Rest days, back-to-back flags, playoff flag | |
+| Shot-share form | Shots-on-goal share, EWMA, shrunk toward 0.5 |
+| Starting goalie GSAA | Shrunk career save % minus league save %, times 30 shots |
+| xG-share form | From upstream's play-by-play xG model. It is computed in `backtest.py`, but **`predict_tomorrow.py` does not use it** because it adds almost nothing |
+
+The models are scikit-learn: logistic regression for the moneyline, Poisson regression for totals and ridge regression for goal differential.
+
+## How it performs
+
+- Reproduce the table with `python scripts/backtest.py`, run from `packages/nhl_model/nhl_model`.
+- It is a walk-forward test: each season is predicted by a model trained only on earlier seasons, back to 2013.
+
+| Season | Model log loss | Pre-game market log loss | Games with a pre-game line |
+|---|---|---|---|
+| 2024–25 | 0.658 | 0.655 | 1,256 |
+| 2025–26 | 0.688 | 0.682 | 1,272 |
+| 2026–27 (to Nov 28) | 0.675 | 0.682 | 176 |
+
+### Edge test
+
+- The edge test blends the market and the model on the first half of the data, then scores the blend on the second half.
+- The blend does **not** beat the market alone (0.688 vs 0.684). Conclusion: no demonstrated edge.
+
+### Flat betting at real prices
+
+- At a 5% expected-value threshold:
+  - 2024–25: −1.5%
+  - 2025–26: +7.0% over 370 bets, about 1.3 standard deviations from zero, so not significant
+  - 2026–27: 40 bets, too few to mean anything
+- Totals and goal-differential models beat predicting the league mean, but only slightly (1–10% lower squared error).
+
+### Caveats
+
+- **Odds snapshots.** The odds feed is scraped on a schedule, and part of it is in-game prices (56% of 2026–27 rows). The backtest keeps only lines last updated before puck drop. Those are often several hours early, so they are softer than closing lines.
+- **What to measure.** Judge the model by closing-line value against true closing prices, not by accuracy.
+
+## Data notes
+
+- **Team stats.** Before November 2026, `data_pull_box.py` built team-level hits, shots, blocks, giveaways, takeaways and power-play goals from about 3 players per team, so team files showed about 3 shots per game.
+  - The puller is fixed.
+  - `src/data/apinhle/repair_box_team.py` rebuilds those columns from the player files, which were always correct. It has been run for 2013–2026.
+- **Working directory.** Run the data scripts from the repo root. `config.py` uses `./latest` relative to the current directory.
+
+## Tests
 
 ```bash
-.\.venv\Scripts\python.exe packages/nhl_model/nhl_model/scripts/predict_tomorrow.py --date 2025-12-23
+python -m pytest packages/nhl_model/nhl_model/tests/ -q -p no:cacheprovider
 ```
 
-### What the prediction script does:
-
-1. **Fetches historical games** from 2019-10-01 to the target date
-2. **Separates** completed games (with scores) from future games
-3. **Computes features** for completed games:
-   - Elo ratings for each team
-   - Rolling team statistics (goals for/against, win percentage)
-   - Goalie performance metrics (optional)
-4. **Trains XGBoost models** on historical data
-5. **Generates predictions** for target date games:
-   - Home team win probability
-   - Expected total goals
-   - Expected goal differential
-
-### Output Format
-
-CSV file with columns:
-- `game_date`, `away_team`, `home_team`
-- `pred_home_win_prob` (0.0-1.0)
-- `pred_total_goals` (expected total goals in game)
-- `pred_goal_diff` (expected score differential)
-- Feature columns: Elo ratings, rolling stats, etc.
-
----
-
-## Network Access Troubleshooting
-
-The current network blocks `statsapi.web.nhl.com`. To enable live predictions:
-
-### Option 1: Configure Proxy (if available)
-```bash
-pip install -r requirements.txt --proxy [user:passwd@]proxy.server:port
-```
-
-### Option 2: Use VPN
-Connect to a VPN that allows NHL API access, then:
-```bash
-.\.venv\Scripts\python.exe packages/nhl_model/nhl_model/scripts/predict_tomorrow.py
-```
-
-### Option 3: Whitelist Domain
-Ask network admin to whitelist `statsapi.web.nhl.com` for HTTPS traffic.
-
-### Option 4: Alternative Data Source
-Edit `packages/nhl_model/nhl_model/src/data.py` to use ESPN API or api-sports.io instead of NHL Stats API.
-
----
-
-## Scheduling Daily Predictions
-
-Once network access is available, set up automatic daily predictions:
-
-### Windows Task Scheduler
-```powershell
-$action = New-ScheduledTaskAction -Execute ".\.venv\Scripts\python.exe" `
-  -Argument "packages/nhl_model/nhl_model/scripts/predict_tomorrow.py" `
-  -WorkingDirectory (Get-Location)
-
-$trigger = New-ScheduledTaskTrigger -Daily -At 8:00AM
-
-Register-ScheduledTask -Action $action -Trigger $trigger `
-  -TaskName "NHL_Daily_Predictions" -Description "Run NHL game predictions daily"
-```
-
-### Python Scheduler
-```bash
-pip install schedule
-python -c "
-import schedule
-import subprocess
-schedule.every().day.at('08:00').do(
-    subprocess.run, 
-    ['.\.venv\Scripts\python.exe', 
-     'packages/nhl_model/nhl_model/scripts/predict_tomorrow.py']
-)
-while True:
-    schedule.run_pending()
-"
-```
-
----
-
-## File Locations
-
-- **Prediction script:** `packages/nhl_model/nhl_model/scripts/predict_tomorrow.py`
-- **Mock script:** `mock_predictions.py`
-- **Output directory:** `outputs/`
-- **Model package:** `packages/nhl_model/nhl_model/src/`
-  - Data fetching: `data.py`
-  - Feature engineering: `features.py`
-  - Models: `models.py`
-
----
-
-## Next Steps
-
-1. ✅ Mock predictions working (testing the pipeline)
-2. ⏳ Resolve network access to NHL API
-3. 🎯 Run live predictions once access is available
-4. 📅 Schedule daily automated predictions
-5. 📊 Integrate with analytics dashboard in `app/app.py`
+The tests cover:
+- target leakage;
+- season resets;
+- unplayed-game features;
+- Eastern-time slate selection;
+- NHLe parsing;
+- real-price bet settlement;
+- leak-free shot, goalie and xG features;
+- starter projection.

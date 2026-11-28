@@ -5,7 +5,7 @@ Brier / accuracy for: constant home rate, raw Elo, the moneyline model, and the 
 DraftKings line (where odds exist), plus real-price betting ROI and totals/spread error.
 
 Usage (from packages/nhl_model/nhl_model):
-  python scripts/backtest.py                # seasons 2023 2024 2025
+  python scripts/backtest.py                # test seasons 2023-2026, trained from 2013
   python scripts/backtest.py --seasons 2024
 """
 import argparse
@@ -19,7 +19,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.evaluate import american_to_decimal, calibration_table, devig_two_way, score, simulate_bets  # noqa: E402
 from src.features import FEATURES, build_features  # noqa: E402
-from src.game_stats import STAT_FEATURES, add_shot_goalie_features, load_player_box  # noqa: E402
+from src.game_stats import STAT_FEATURES, XG_FEATURES, add_shot_goalie_features, load_player_box, load_team_xg  # noqa: E402
 from src.models import MoneylineModel, RegModel, TotalsModel  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[4]
@@ -27,7 +27,7 @@ BOX = REPO / "latest" / "box"
 warnings.filterwarnings("ignore", category=UserWarning)
 
 
-def load_games(first=2021, last=2025) -> pd.DataFrame:
+def load_games(first=2013, last=2026) -> pd.DataFrame:
     frames = []
     for y in range(first, last + 1):
         f = BOX / f"{y}_box.csv"
@@ -46,12 +46,15 @@ def load_games(first=2021, last=2025) -> pd.DataFrame:
 def load_market() -> pd.DataFrame:
     """Two-way moneyline from the NHL partner odds feed (DraftKings)."""
     frames = []
-    for name in ("2024_odds.csv", "2025_odds_US.csv"):
-        f = BOX / name
-        if not f.exists():
-            continue
+    files = sorted(BOX.glob("*_odds.csv")) + sorted(BOX.glob("*_odds_US.csv"))  # US = DraftKings
+    for f in files:
         o = pd.read_csv(f).rename(columns={"gameId": "game_pk", "gameid": "game_pk"})
         o = o[o["odds_description"] == "MONEY_LINE_2_WAY"]
+        # The feed is scraped on a schedule, so some rows are in-game prices (56% of 2026-27 rows when
+        # checked). Those "know" the score and would make the market look unbeatable. Keep pre-game only.
+        if {"lastUpdatedUTC", "startTimeUTC"} <= set(o.columns):
+            upd = pd.to_datetime(o["lastUpdatedUTC"], utc=True, errors="coerce")
+            o = o[upd <= pd.to_datetime(o["startTimeUTC"], utc=True, errors="coerce")]
         frames.append(o[["game_pk", "home_odds_value", "away_odds_value"]])
     o = pd.concat(frames).drop_duplicates("game_pk", keep="last")
     o["dec_home"] = american_to_decimal(o["home_odds_value"])
@@ -80,13 +83,14 @@ def market_information_test(m: pd.DataFrame) -> str:
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--seasons", type=int, nargs="+", default=[2023, 2024, 2025])
+    ap.add_argument("--seasons", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
     ap.add_argument("--calibration", action="store_true")
     args = ap.parse_args(argv)
 
     df = build_features(load_games())
-    df = add_shot_goalie_features(df, load_player_box(BOX))
+    df = add_shot_goalie_features(df, load_player_box(BOX), team_xg=load_team_xg(BOX))
     full = FEATURES + STAT_FEATURES
+    withxg = full + XG_FEATURES
     df = df[df["home_score"].notna()].copy()
     df["home_win"] = (df["home_score"] > df["away_score"]).astype(int)
     df["total"] = df["home_score"] + df["away_score"]
@@ -100,14 +104,17 @@ def main(argv=None):
             continue
         ml0 = MoneylineModel().fit(df.loc[tr, FEATURES], df.loc[tr, "home_win"])
         ml = MoneylineModel().fit(df.loc[tr, full], df.loc[tr, "home_win"])
+        mlx = MoneylineModel().fit(df.loc[tr, withxg], df.loc[tr, "home_win"])
         t = df[te].copy()
         t["p_base"] = ml0.predict_proba(t[FEATURES])[:, 1]
         t["pred_home_win_prob"] = ml.predict_proba(t[full])[:, 1]
+        t["p_xg"] = mlx.predict_proba(t[withxg])[:, 1]
         y = t["home_win"]
         rows += [{"season": s, "model": "constant home rate", **score(y, np.full(len(t), df.loc[tr, "home_win"].mean()))},
                  {"season": s, "model": "Elo only (no fit)", **score(y, t["elo_prob_home"])},
                  {"season": s, "model": "model: Elo+form", **score(y, t["p_base"])},
-                 {"season": s, "model": "model: +shots+goalie", **score(y, t["pred_home_win_prob"])}]
+                 {"season": s, "model": "model: +shots+goalie", **score(y, t["pred_home_win_prob"])},
+                 {"season": s, "model": "model: +shots+goalie+xG", **score(y, t["p_xg"])}]
         m = t.merge(market, on="game_pk")
         if len(m):
             rows += [{"season": s, "model": "MARKET (de-vigged)", **score(m["home_win"], m["p_market"])},
@@ -133,6 +140,11 @@ def main(argv=None):
         print(pd.DataFrame(bets).round(4).to_string(index=False))
     print("\n== Totals / goal differential (skill > 0 means better than predicting the mean) ==")
     print(pd.DataFrame(regs).round(4).to_string(index=False))
+    if stack:
+        allm = pd.concat(stack)
+        print("\n== Does the model add information beyond the market? (all market games) ==")
+        print("shots+goalie:   ", market_information_test(allm))
+        print("shots+goalie+xG:", market_information_test(allm.assign(pred_home_win_prob=allm["p_xg"])))
 
 
 if __name__ == "__main__":

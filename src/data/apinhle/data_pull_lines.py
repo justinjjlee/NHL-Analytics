@@ -9,88 +9,87 @@ import datetime
 # Functions to process box scores
 from function.procs_boxscore import *
 from function.procs_playbyplay import *
+import os
+from config import get_box_dir, get_play_dir, get_current_season_year
+
+BOX_DIR = get_box_dir()
+PLAY_DIR = get_play_dir()
 
 # %% Settings
 
-# Get current date
-yr_now = datetime.datetime.today().year
-mo_now = datetime.datetime.today().month
-dy_now = datetime.datetime.today().day
-
-# Select starting year for season to pull.
-#   Until the following season starts, always pull the current/past year
-if (mo_now > 10) | ((mo_now == 10) & (dy_now > 15)): 
-    # Season starts on October - start with regular season since pre season games don't have full data
-    #   Start the regular season data pull on 10/15
-    # Then the season marks starts in the previous calendar year
-    iter_year = yr_now
-else:
-    # iter year starts from previous 
-    iter_year = yr_now - 1
-
+iter_year = get_current_season_year()
 print(f"Iterative season: {iter_year}")
 
-# %% 
-# Ping and pull data from NHL API
-# ---------------------------------------------------
+# Default to current season for daily ingestion (or set SEASON_YEAR env var for specific season)
+target_year = int(os.environ.get("SEASON_YEAR", iter_year))
+iter_years = [target_year]
 
-for iter_year in [iter_year]: # or iter_years
+def safe_get(url, retries=5, backoff=3.0):
+    for attempt in range(retries):
+        try:
+            r = requests.get(url, timeout=15)
+            if r.status_code == 429:
+                wait_s = backoff * (2 ** attempt)
+                print(f"Rate limited (429) on {url}, sleeping {wait_s:.1f}s...")
+                time.sleep(wait_s)
+                continue
+            r.raise_for_status()
+            return r.json()
+        except Exception as e:
+            if attempt == retries - 1:
+                print(f"Failed to fetch {url} after {retries} attempts: {e}")
+                return None
+            time.sleep(backoff * (attempt + 1))
+    return None
+
+for iter_year in iter_years:
 
     # Pull all game lists
-    gamecode = pd.read_csv(f"./latest/box/{iter_year}_box.csv")
+    try:
+        gamecode = pd.read_csv(f"{BOX_DIR}/{iter_year}_box.csv")
+    except FileNotFoundError:
+        print(f"Skipping {iter_year} because {BOX_DIR}/{iter_year}_box.csv is missing!")
+        continue
 
     # Load the previous game stats, if exist
     try:
-        # If previously pulled data exist
-        df_playbyplay_exist = pd.read_csv(f"./latest/play/{iter_year}_playbyplay_shift.csv")
-        # NOTE: This process does not account for any record revisions
+        df_playbyplay_exist = pd.read_csv(f"{PLAY_DIR}/{iter_year}_playbyplay_shift.csv", low_memory=False)
+        df_playbyplay_exist.columns = [str(c).lower() for c in df_playbyplay_exist.columns]
         idx_exist = True
     except:
-        # New data needed, no need to append the old one
         idx_exist = False
         print("No existing game records found, will pull all game records")
 
-    if idx_exist: # If the current season data exist
-        # Don't need to pull all game records
+    if idx_exist:
         print("Found existing game records, will only pull new game records")
-        # Unique of all existing game records
         gameids_exist = df_playbyplay_exist["gameid"].unique()
-        # Remove the existing game records
-        # Pick up games with newest data points
         gamecode = gamecode.loc[~gamecode["gameid"].isin(gameids_exist), :]
         print(f"Found {len(gamecode)} new game records, will append to the new data")
-    # ---------------------------------------------------
-    # Pull team/game lists of the games for the season
-    '''
-    Pulling full season game would take a long time. If some game records were already pulled, 
-        I recommend to skip those game records
-    '''
+
     if len(gamecode["gameid"]) != 0:
-        # At least one records need to be pulled
         df_playbyplay = []
         for _, row in gamecode.iterrows():
-            # Pull game's play-by-play stat
-            r = requests.get(url=f'https://api.nhle.com/stats/rest/en/shiftcharts?cayenneExp=gameId={row.gameid}')
-            # Pretty simple data form
-            iter_shift = pd.DataFrame(r.json()['data'])
-            # Append to save
+            res = safe_get(f'https://api.nhle.com/stats/rest/en/shiftcharts?cayenneExp=gameId={row.gameid}')
+            if res is None:
+                continue
+            data = res.get('data', [])
+            if not data:
+                print(f"Game {row.gameid} has no shift data recorded")
+                time.sleep(0.5)
+                continue
+            iter_shift = pd.DataFrame(data)
+            iter_shift.columns = [str(c).lower() for c in iter_shift.columns]
             df_playbyplay.append(iter_shift)
-            print(f"Pulled game {row.gameid} shift data")
-            # Pause to play safe with the API
-            time.sleep(1)
+            print(f"Pulled game {row.gameid} shift data ({len(iter_shift)} shifts)")
+            time.sleep(0.6)
 
-        # Save, full data
-        df_playbyplay = pd.concat(df_playbyplay)
-
-        if idx_exist:
-            # If the old record exists, append the old record
-            df_playbyplay = pd.concat([df_playbyplay_exist, df_playbyplay], axis=0)
-        
-        # Save data
-        df_playbyplay.to_csv(f"./latest/play/{iter_year}_playbyplay_shift.csv", index=False)
+        if df_playbyplay:
+            new_shifts = pd.concat(df_playbyplay, ignore_index=True)
+            if idx_exist:
+                new_shifts = pd.concat([df_playbyplay_exist, new_shifts], ignore_index=True)
+            new_shifts.to_csv(f"{PLAY_DIR}/{iter_year}_playbyplay_shift.csv", index=False)
+            print(f"Saved shift data to {PLAY_DIR}/{iter_year}_playbyplay_shift.csv")
     else:
-        # No records need to be pulled
-        print("All records currently existing, no need to pull records")
-        
+        print(f"All shift records currently up to date for season {iter_year}")
+
 print("au revoir.")
-# %%

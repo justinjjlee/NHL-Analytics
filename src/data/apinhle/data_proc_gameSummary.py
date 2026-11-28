@@ -8,34 +8,62 @@ import datetime
 
 # Functions to process box scores
 from function.procs_boxscore import *
+from function.procs_xg import enrich_season_xg
+import config
+from config import get_box_dir, get_team_dir
+import os
 
-# Latest data setting
-yr_now = datetime.datetime.today().year
-mo_now = datetime.datetime.today().month
+BOX_DIR = get_box_dir()
+TEAM_DIR = get_team_dir()
+BASE_DATA_DIR = getattr(config, "BASE_DATA_DIR", os.path.dirname(BOX_DIR.rstrip("/")) or "./latest")
 
-# Select starting year for season to pull.
-#   Until the following season starts, always pull the current/past eyar
-if mo_now < 8: # Season starts on October
-    # Then the season marks starts in the previous calendar year
-    iter_year = yr_now - 1
+import argparse
+import glob
+
+# Parse CLI arguments for season targeting (defaults to active seasons only)
+parser = argparse.ArgumentParser(description="Process team game summaries, KPIs, and xG enrichments.")
+parser.add_argument("--all", action="store_true", help="Process all available historical seasons.")
+parser.add_argument("--seasons", nargs="+", type=int, default=None, help="Explicit list of season start years to process.")
+args, _ = parser.parse_known_args()
+
+if args.all:
+    box_team_files = sorted(glob.glob(f"{BOX_DIR}/*_box_team.csv"))
+elif args.seasons:
+    box_team_files = [f"{BOX_DIR}/{yr}_box_team.csv" for yr in args.seasons if os.path.exists(f"{BOX_DIR}/{yr}_box_team.csv")]
 else:
-    iter_year = yr_now
+    active_years = list(getattr(config, "SEASON_YEARS", [config.get_current_season_year()]))
+    box_team_files = [f"{BOX_DIR}/{yr}_box_team.csv" for yr in active_years if os.path.exists(f"{BOX_DIR}/{yr}_box_team.csv")]
 
 # %% Team success measurements
 # -----------------------------------------------------
-# NHL_SEASONS="2024 2025" overrides the season(s) to (re)process
-for iter_year in [int(x) for x in os.environ.get("NHL_SEASONS", str(iter_year)).split()]:
-    path_team = f"./latest/box/{iter_year}_box_team.csv"
-    if not os.path.exists(path_team):
-        print(f"{path_team} does not exist. Skipping.")
-        continue
-    df_box_team = pd.read_csv(path_team, parse_dates=['gameDate'], index_col='gameIdx')
-    team_season = nhl_dataproc_teamsuccess(iter_year)
-    df_kpi, summary_game = team_season.dataproc(df_box_team)
-    summary_game.to_csv(f"./latest/box/{iter_year}_box_gameStats.csv")
-    os.makedirs("./latest/team/season", exist_ok=True)
-    df_kpi.to_csv(f"./latest/team/season/{iter_year}_team_season.csv")
-    print(f"Team - season-level statistics compute completed for {iter_year}")
+# Load and process targeted box team data files
+
+if not box_team_files:
+    print("No box team data files found in BOX_DIR.")
+else:
+    for file_path in box_team_files:
+        filename = os.path.basename(file_path)
+        iter_year = filename.split('_')[0]
+        try:
+            df_box_team = pd.read_csv(
+                file_path,
+                parse_dates=['gameDate'],
+                index_col='gameIdx'
+            )
+
+            team_season = nhl_dataproc_teamsuccess(iter_year)
+            df_kpi, summary_game = team_season.dataproc(df_box_team)
+
+            summary_game.to_csv(f"{BOX_DIR}/{iter_year}_box_gameStats.csv")
+            os.makedirs(f"{TEAM_DIR}/season", exist_ok=True)
+            df_kpi.to_csv(f"{TEAM_DIR}/season/{iter_year}_team_season.csv")
+
+            # Enrich box, gameStats, team_season, and player files with xG / GSAx
+            enrich_season_xg(iter_year, base_dir=BASE_DATA_DIR)
+
+            print(f"Team - season-level statistics compute completed for {iter_year}")
+        except Exception as e:
+            print(f"Error processing season {iter_year}: {e}")
 
 # %% Plot: Generate statistics for team success measurements
 '''

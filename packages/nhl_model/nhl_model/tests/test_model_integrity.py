@@ -171,6 +171,22 @@ def test_shot_and_goalie_features_are_prior_only():
     assert base.loc[nxt, "shot_share_form_home"] != alt.loc[nxt, "shot_share_form_home"]  # but later games see it
 
 
+def test_xg_share_is_prior_only():
+    df = synthetic_schedule()
+    pl, _ = synthetic_players(df)
+    rng = np.random.default_rng(3)
+    xg = pd.DataFrame({"gameid": df.game_pk, "xg_home": rng.uniform(1, 4, len(df)), "xg_away": rng.uniform(1, 4, len(df))})
+    pk = df.game_pk.iloc[300]
+    xg2 = xg.copy()
+    xg2.loc[xg2.gameid == pk, ["xg_home", "xg_away"]] = [20.0, 0.1]
+    a = add_shot_goalie_features(build_features(df), pl, team_xg=xg).set_index("game_pk")
+    b = add_shot_goalie_features(build_features(df), pl, team_xg=xg2).set_index("game_pk")
+    assert a.loc[pk, "xg_share_diff"] == b.loc[pk, "xg_share_diff"]
+    assert a["xg_share_diff"].std() > 0
+    nxt = df[(df.home_team == df.set_index("game_pk").loc[pk, "home_team"]) & (df.game_pk > pk)].game_pk.iloc[0]
+    assert a.loc[nxt, "xg_share_form_home"] != b.loc[nxt, "xg_share_form_home"]
+
+
 def test_unplayed_games_project_starters_and_accept_overrides():
     df = synthetic_schedule()
     last = df.game_pk.iloc[-1]
