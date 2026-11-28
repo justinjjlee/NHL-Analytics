@@ -44,6 +44,33 @@ For each logged game, the report compares three prices:
 - A mean CLV more than 2 standard errors above zero, over a few hundred games, would be real evidence of an edge.
 - Accuracy over the same number of games is mostly noise.
 
+### Top picks (page)
+
+The page screens every priced side on the slate: home and away moneyline, over and under. Fixed rules in [src/picks.py](packages/nhl_model/nhl_model/src/picks.py) decide what qualifies.
+
+| Rule | Why |
+|---|---|
+| Probability = the blend (model weight 0.1 on moneylines, `blend_weight_totals` = **0** on totals) | Those are the weights the backtest fits. A totals weight of 0 means the totals model adds nothing beyond the line. |
+| EV = p × decimal price − 1 ≥ **2%** | The bookmaker's margin is already in the price |
+| Raw model within 8 points of the market | Bigger gaps are usually missing news |
+| Both goalies from ESPN, not `projected` | The backtest used actual starters |
+| Game not final; best side per game; top 5 | |
+
+- **Empty is the normal result.** With a 0.1 weight, the raw model would need to beat a −110 line by about **30 points** before the blend clears 2% EV. That is far outside the 8-point news filter.
+- **Replayed walk-forward** (`pick_rule` in `model_card.json`):
+  - 0 bets in 2025–26 and 2026–27.
+  - Without the news filter: 14 moneyline bets in 2025–26, ROI +40% ± 62%. That is noise.
+- **When no side qualifies,** the page shows the five sides closest to qualifying, and why each one failed.
+- **🚜 Explain with Zamboni** sends the screen's facts to the local LLM ([dev/zamboni/picks_explainer.py](dev/zamboni/picks_explainer.py)). The server comes from `ZAMBONI_LLM_URL`, with Ollama as the default.
+  - The LLM never picks or re-ranks.
+  - A reply is dropped, after one retry, if:
+    - it cites a number that isn't in the facts;
+    - it cites a number from a different game than the sentence names (single digits count);
+    - it uses an unknown name;
+    - it suggests a pick when none qualified.
+  - When a reply is dropped, the facts are shown instead.
+  - Use `zamboni:latest` (7B), not `zamboni-fast`. The 3B model passes the number checks but sometimes gets the wording wrong. A cold load can take about 2 minutes, which is why the timeout is 300 s.
+
 ### Data sources
 
 - **History:** completed games from `latest/box/<season>_box.csv`, 2013 onward. This is the same data the backtest uses.

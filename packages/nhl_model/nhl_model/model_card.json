@@ -1,10 +1,101 @@
 {
-  "generated_utc": "2026-11-28T19:50:36Z",
+  "generated_utc": "2026-11-28T22:01:25Z",
   "seasons": [
     2023,
     2024,
     2025,
     2026
+  ],
+  "blend_weight_totals": 0.0,
+  "pick_rule": [
+    {
+      "season": 2025,
+      "market": "Moneyline",
+      "news_filter": true,
+      "w_model": 0.2,
+      "games": 1272,
+      "bets": 0,
+      "bets_per_100_games": 0.0,
+      "roi": NaN,
+      "roi_se": NaN
+    },
+    {
+      "season": 2025,
+      "market": "Total",
+      "news_filter": true,
+      "w_model": 0.0,
+      "games": 1272,
+      "bets": 0,
+      "bets_per_100_games": 0.0,
+      "roi": NaN,
+      "roi_se": NaN
+    },
+    {
+      "season": 2026,
+      "market": "Moneyline",
+      "news_filter": true,
+      "w_model": 0.1,
+      "games": 176,
+      "bets": 0,
+      "bets_per_100_games": 0.0,
+      "roi": NaN,
+      "roi_se": NaN
+    },
+    {
+      "season": 2026,
+      "market": "Total",
+      "news_filter": true,
+      "w_model": 0.0,
+      "games": 176,
+      "bets": 0,
+      "bets_per_100_games": 0.0,
+      "roi": NaN,
+      "roi_se": NaN
+    },
+    {
+      "season": 2025,
+      "market": "Moneyline",
+      "news_filter": false,
+      "w_model": 0.2,
+      "games": 1272,
+      "bets": 14,
+      "bets_per_100_games": 1.10062893081761,
+      "roi": 0.3957738095238095,
+      "roi_se": 0.6200299117423062
+    },
+    {
+      "season": 2025,
+      "market": "Total",
+      "news_filter": false,
+      "w_model": 0.0,
+      "games": 1272,
+      "bets": 0,
+      "bets_per_100_games": 0.0,
+      "roi": NaN,
+      "roi_se": NaN
+    },
+    {
+      "season": 2026,
+      "market": "Moneyline",
+      "news_filter": false,
+      "w_model": 0.1,
+      "games": 176,
+      "bets": 0,
+      "bets_per_100_games": 0.0,
+      "roi": NaN,
+      "roi_se": NaN
+    },
+    {
+      "season": 2026,
+      "market": "Total",
+      "news_filter": false,
+      "w_model": 0.0,
+      "games": 176,
+      "bets": 0,
+      "bets_per_100_games": 0.0,
+      "roi": NaN,
+      "roi_se": NaN
+    }
   ],
   "market_games": {
     "2024": {

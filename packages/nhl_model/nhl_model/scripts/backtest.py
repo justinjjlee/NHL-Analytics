@@ -16,6 +16,8 @@ Usage (from packages/nhl_model/nhl_model):
   python scripts/backtest.py                # test seasons 2023-2026, trained from 2013
   python scripts/backtest.py --seasons 2024 --no-card
 """
+from __future__ import annotations
+
 import argparse
 import json
 import sys
@@ -33,6 +35,7 @@ from src.features import FEATURES, TOTALS_EXTRA, build_features  # noqa: E402
 from src.game_stats import STAT_FEATURES, XG_FEATURES, add_shot_goalie_features, load_player_box, load_team_xg  # noqa: E402
 from src.market import load_market as _load_market  # noqa: E402
 from src.models import MoneylineModel, OverModel, RegModel, TotalsModel  # noqa: E402
+from src import picks as P  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[4]
 BOX = REPO / "latest" / "box"
@@ -96,6 +99,53 @@ def disagreement_table(m: pd.DataFrame) -> pd.DataFrame:
     return g
 
 
+def _totals_as_blend(t: pd.DataFrame) -> pd.DataFrame:
+    """Totals rows in the column names fit_blend_weight expects (outcome = over)."""
+    return pd.DataFrame({"home_win": t["over"].to_numpy(), "p_market": t["p_over_market"].to_numpy(),
+                         "pred_home_win_prob": t["p_over_model"].to_numpy()})
+
+
+def pick_rule_history(ml: pd.DataFrame, tot: pd.DataFrame | None, min_ev: float = P.MIN_EV,
+                      flag_gap: float = P.FLAG_GAP) -> pd.DataFrame:
+    """Replay src/picks.py on past market games. For season s the blend weights are fit on seasons < s,
+    so the rule never sees its own test season. Moneyline and totals are reported separately."""
+    out = []
+    for s in sorted(ml["season"].unique())[1:]:
+        prev = ml[ml["season"] < s]
+        w_ml = fit_blend_weight(prev)
+        g = ml[ml["season"] == s].rename(columns={"p_market": "market_home", "home_odds_value": "dk_home",
+                                                   "away_odds_value": "dk_away"})
+        cols = ["game_pk", "home_team", "away_team", "pred_home_win_prob", "market_home", "dk_home", "dk_away",
+                "home_win", "total"]
+        g = g[cols]
+        w_tot = 0.0
+        if tot is not None and (tot["season"] == s).any():
+            tp = tot[tot["season"] < s]
+            if len(tp):
+                w_tot = fit_blend_weight(_totals_as_blend(tp))
+            g = g.merge(tot.loc[tot["season"] == s, ["game_pk", "ou_line", "p_over_market", "p_over_model",
+                                                     "over_odds", "under_odds"]], on="game_pk", how="left")
+        c = P.candidates(g, w_ml, w_tot, min_ev=min_ev, flag_gap=flag_gap)
+        best = c[c["qualifies"]].sort_values("ev", ascending=False).drop_duplicates("game_pk")
+        best = best.merge(g[["game_pk", "home_team", "home_win", "total"]], on="game_pk")
+        line = pd.to_numeric(best["pick"].str.split().str[-1], errors="coerce")
+        won = np.select([best["pick"] == best["home_team"] + " ML", best["pick"].str.endswith(" ML"),
+                         best["pick"].str.startswith("Over")],
+                        [best["home_win"] == 1, best["home_win"] == 0,
+                         best["total"] > line],
+                        best["total"] < line)
+        best["pnl"] = np.where(won, best["decimal"] - 1, -1.0)
+        for mk in ("Moneyline", "Total"):
+            b = best[best["market"] == mk]
+            n = len(b)
+            out.append({"season": int(s), "market": mk, "news_filter": flag_gap < 1, "w_model": w_ml if mk == "Moneyline" else w_tot,
+                        "games": int(g["game_pk"].nunique()), "bets": n,
+                        "bets_per_100_games": 100 * n / max(g["game_pk"].nunique(), 1),
+                        "roi": float(b["pnl"].mean()) if n else float("nan"),
+                        "roi_se": float(b["pnl"].std(ddof=1) / np.sqrt(n)) if n > 1 else float("nan")})
+    return pd.DataFrame(out)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--seasons", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
@@ -114,7 +164,7 @@ def main(argv=None):
     df["diff"] = df["home_score"] - df["away_score"]
     market = load_market()
 
-    rows, bets, regs, stack, totals, coverage = [], [], [], [], [], []
+    rows, bets, regs, stack, totals, coverage, tstack, slates = [], [], [], [], [], [], [], []
     for s in args.seasons:
         tr, te = df["season"] < s, df["season"] == s
         if not te.any():
@@ -143,6 +193,7 @@ def main(argv=None):
             rows += [{"season": s, "model": "MARKET (de-vigged)", **score(mml["home_win"], mml["p_market"])},
                      {"season": s, "model": "full model, market games", **score(mml["home_win"], mml["pred_home_win_prob"])}]
             stack.append(mml)
+            slates.append(mml)
             for edge in (0.02, 0.05):
                 bets.append({"season": s, "min_edge": edge, **simulate_bets(mml, min_edge=edge)})
         if "ou_line" in m:
@@ -151,6 +202,7 @@ def main(argv=None):
             if len(mo):
                 over = (mo["total"] > mo["ou_line"]).astype(int)
                 p_model = over_model.predict_over(mo[totf], mo["ou_line"].to_numpy())
+                tstack.append(mo.assign(over=over.to_numpy(), p_over_model=p_model))
                 totals.append({"season": s, "n": int(len(mo)), "over_rate": float(over.mean()),
                                "model_logloss": score(over, p_model)["logloss"],
                                "market_logloss": score(over, mo["p_over_market"])["logloss"],
@@ -204,6 +256,19 @@ def main(argv=None):
             a = allm[allm["season"] == s]
             per_season[str(s)] = {"n": int(len(a)), "model_logloss": score(a["home_win"], a["pred_home_win_prob"])["logloss"],
                                   "market_logloss": score(a["home_win"], a["p_market"])["logloss"]}
+        w_tot = 0.0
+        if tstack:
+            tall = pd.concat(tstack)
+            tfit = tall[tall["season"] < last] if (tall["season"] < last).any() else tall
+            w_tot = fit_blend_weight(_totals_as_blend(tfit))
+            print(f"Totals blend weight on model (fit on seasons < {last}): {w_tot}")
+        rule = pick_rule_history(pd.concat(slates), pd.concat(tstack) if tstack else None)
+        rule = pd.concat([rule, pick_rule_history(pd.concat(slates), pd.concat(tstack) if tstack else None,
+                                                  flag_gap=1.0)], ignore_index=True)  # sensitivity: no news filter
+        if len(rule):
+            print("\n== Top-picks rule replayed walk-forward (blend weights fit on earlier seasons only) ==")
+            print(rule.round(4).to_string(index=False))
+        card.update({"blend_weight_totals": w_tot, "pick_rule": rule.to_dict("records")})
         card.update({"market_games": per_season, "coverage": coverage, "stacking": info, "blend_weight_model": w,
                      "disagreement": dis.reset_index(names="bucket").to_dict("records"),
                      "totals_vs_market": totals, "betting": bets})
