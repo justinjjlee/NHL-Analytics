@@ -13,11 +13,9 @@ From the repo root:
 ```bash
 pip install -r requirements.txt
 python packages/nhl_model/nhl_model/scripts/predict_tomorrow.py --date 2026-11-29
-# optional: confirmed starting goalies (columns game_pk,home_goalie_id,away_goalie_id)
-python packages/nhl_model/nhl_model/scripts/predict_tomorrow.py --date 2026-11-29 --starters starters.csv
 ```
 
-- Output goes to `outputs/predictions_<date>.csv`. Columns include `pred_home_win_prob`, `pred_total_goals`, `pred_goal_diff`, the projected goalies and `goalie_known_*`.
+- Output goes to `outputs/predictions_<date>.csv`. Columns include `pred_home_win_prob`, `pred_total_goals`, `pred_goal_diff`, and each side's `goalie_name_*` and `goalie_source_*`.
 - `scheduled_predictions.py` runs the same thing for today.
 
 ### Data sources
@@ -27,8 +25,17 @@ python packages/nhl_model/nhl_model/scripts/predict_tomorrow.py --date 2026-11-2
 
 ### Starting goalies
 
-- When `--starters` is not given, each team's starter is **projected**: the most frequent starter in its last 10 games, or the backup on the second night of a back-to-back.
-- The market prices the confirmed starter, so pass `--starters` once lineups are known.
+The NHL API does not publish starters before a game. Starters come from one of three places:
+
+| `--starters` | Source | `goalie_source_*` |
+|---|---|---|
+| `auto` (default) | ESPN scoreboard `probables`, mapped to NHL player IDs ([src/starters.py](packages/nhl_model/nhl_model/src/starters.py)) | `Confirmed` or `Expected` |
+| a CSV path (`game_pk,home_goalie_id,away_goalie_id`) | You. Overrides ESPN | `manual` |
+| `none`, or ESPN missing a game | Most frequent starter in the team's last 10 games; the backup on the second night of a back-to-back | `projected` |
+
+- **Why it matters:** the projection was right only 66% of the time (2024–26).
+- **The backtest uses actual starters,** so live predictions only match backtest quality when starters are known.
+- **Run late:** lineups are usually confirmed 1–3 hours before puck drop.
 
 ## What the model uses
 
@@ -72,6 +79,7 @@ The models are scikit-learn: logistic regression for the moneyline, Poisson regr
 ### Caveats
 
 - **Odds snapshots.** The odds feed is scraped on a schedule, and part of it is in-game prices (56% of 2026–27 rows). The backtest keeps only lines last updated before puck drop. Those are often several hours early, so they are softer than closing lines.
+- **Odds puller fixed.** `data_pull_box_odds.py` now keeps the latest pre-game snapshot instead of the newest one, and timestamps the raw JSON. A second daily pull runs at 23:30 UTC, close to the usual puck drop. The lost 2026–27 pre-game lines could not be recovered.
 - **What to measure.** Judge the model by closing-line value against true closing prices, not by accuracy.
 
 ## Data notes

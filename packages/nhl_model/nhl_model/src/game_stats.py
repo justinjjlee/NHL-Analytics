@@ -31,7 +31,7 @@ XG_FEATURES = ["xg_share_diff"]
 def load_player_box(box_dir) -> pd.DataFrame:
     frames = []
     for f in sorted(Path(box_dir).glob("*_box_player.csv")):
-        cols = ["playerId", "position", "gameid", "teamloc", "sog", "starter", "saves", "shotsAgainst"]
+        cols = ["playerId", "position", "gameid", "teamloc", "sog", "starter", "saves", "shotsAgainst", "name.default"]
         p = pd.read_csv(f, usecols=lambda c: c in cols, low_memory=False)
         frames.append(p)
     if not frames:
@@ -118,8 +118,9 @@ def add_shot_goalie_features(df: pd.DataFrame, players: pd.DataFrame,
     if starters:
         pk = df.loc[logs["row"], "game_pk"].to_numpy()
         for i, (k, side) in enumerate(zip(pk, logs["side"].to_numpy())):
-            if k in starters:
-                logs.iloc[i, logs.columns.get_loc("starter")] = starters[k][0 if side == "home" else 1]
+            pid = starters.get(k, (None, None))[0 if side == "home" else 1]
+            if pid is not None and not pd.isna(pid):  # an override may cover only one side
+                logs.iloc[i, logs.columns.get_loc("starter")] = pid
                 logs.iloc[i, logs.columns.get_loc("known")] = True
     logs = _project_starters(logs, df)
 

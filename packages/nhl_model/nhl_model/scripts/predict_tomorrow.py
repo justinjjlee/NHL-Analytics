@@ -24,6 +24,7 @@ from src.data import fetch_schedule  # noqa: E402
 from src.features import FEATURES, build_features  # noqa: E402
 from src.game_stats import STAT_FEATURES, add_shot_goalie_features, load_player_box  # noqa: E402
 from src.models import MoneylineModel, RegModel, TotalsModel  # noqa: E402
+from src.starters import fetch_espn_probables, goalie_directory, resolve_starters  # noqa: E402
 
 LOCAL_TZ = "America/New_York"  # NHL schedules by Eastern date
 BOX_DIR = Path(__file__).resolve().parents[4] / "latest" / "box"
@@ -36,6 +37,22 @@ def load_starters(path):
         return None
     s = pd.read_csv(path)
     return {int(r.game_pk): (int(r.home_goalie_id), int(r.away_goalie_id)) for r in s.itertuples()}
+
+
+def auto_starters(df: pd.DataFrame, target_day: pd.Timestamp, players: pd.DataFrame):
+    """ESPN probable/confirmed starters for target_day's games, mapped to NHL playerIds."""
+    d = df.drop_duplicates("game_pk").copy()
+    d["game_date"] = pd.to_datetime(d["game_date"], utc=True)
+    local_day = d["game_date"].dt.tz_convert(LOCAL_TZ).dt.normalize().dt.tz_localize(None)
+    slate = d[local_day == target_day.normalize()]
+    if slate.empty:
+        return {}, pd.DataFrame()
+    try:
+        probables = fetch_espn_probables(target_day)
+    except Exception as exc:
+        print(f"WARNING: could not fetch ESPN probable goalies ({exc}); starters will be projected")
+        return {}, pd.DataFrame()
+    return resolve_starters(slate, probables, goalie_directory(players))
 
 
 def predict_slate(df: pd.DataFrame, target_day: pd.Timestamp, players: pd.DataFrame = None, starters=None) -> pd.DataFrame:
@@ -73,8 +90,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--date", type=str, default=None, help="Target date YYYY-MM-DD (Eastern). Default: tomorrow")
     parser.add_argument("--start-date", type=str, default="2023-10-01", help="Start of history to fetch")
-    parser.add_argument("--starters", type=str, default=None,
-                        help="CSV game_pk,home_goalie_id,away_goalie_id of confirmed starters (else projected)")
+    parser.add_argument("--starters", type=str, default="auto",
+                        help="'auto' (default): ESPN probable/confirmed starters; 'none': project from recent "
+                             "usage; or a CSV game_pk,home_goalie_id,away_goalie_id (takes precedence over ESPN)")
     parser.add_argument("--out", type=str, default="outputs/predictions_tomorrow.csv")
     args = parser.parse_args(argv)
 
@@ -88,15 +106,26 @@ def main(argv=None):
         print("No games returned from schedule APIs.")
         sys.exit(1)
 
-    slate = predict_slate(df, target_day, starters=load_starters(args.starters))
+    players = load_player_box(BOX_DIR)
+    starters, info = {}, pd.DataFrame()
+    if args.starters != "none":
+        starters, info = auto_starters(df, target_day, players)
+    if args.starters not in ("auto", "none"):
+        starters.update(load_starters(args.starters))  # manual CSV wins
+    slate = predict_slate(df, target_day, players=players, starters=starters or None)
     if slate.empty:
         print(f"No games scheduled for {target_day.date()}.")
         sys.exit(0)
 
+    for side in ("home", "away"):
+        src = info[info["side"] == side].set_index("game_pk") if len(info) else pd.DataFrame(columns=["goalie_name", "status"])
+        slate[f"goalie_name_{side}"] = slate["game_pk"].map(src["goalie_name"]) if len(src) else None
+        status = slate["game_pk"].map(src["status"]) if len(src) else pd.Series(None, index=slate.index)
+        slate[f"goalie_source_{side}"] = status.where(slate[f"goalie_known_{side}"] == 1, "projected").fillna("manual")
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     slate.to_csv(args.out, index=False)
     show = slate[["game_pk", "away_team", "home_team", "pred_home_win_prob", "pred_total_goals",
-                  "goalie_id_home", "goalie_id_away", "goalie_known_home", "already_final"]]
+                  "goalie_name_home", "goalie_source_home", "goalie_name_away", "goalie_source_away", "already_final"]]
     print(show.round(3).to_string(index=False))
     print(f"Wrote {args.out} ({len(slate)} games, trained on {slate['n_train_games'].iloc[0]})")
 

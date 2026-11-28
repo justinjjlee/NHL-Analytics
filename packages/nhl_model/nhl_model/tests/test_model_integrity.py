@@ -200,3 +200,28 @@ def test_unplayed_games_project_starters_and_accept_overrides():
     g = add_shot_goalie_features(build_features(df), pl, starters={last: (backup, gid[f.loc[last, "away_team"]][0])})
     g = g.set_index("game_pk")
     assert g.loc[last, "goalie_id_home"] == backup and g.loc[last, "goalie_known_home"] == 1
+
+
+# ---------------- ESPN probable starters ----------------
+from src import starters as st_mod
+
+
+def test_espn_probables_map_to_nhl_ids_and_override_one_side():
+    espn = {"events": [{"competitions": [{"competitors": [
+        {"homeAway": "home", "team": {"abbreviation": "NJ"},
+         "probables": [{"name": "probableStartingGoalie", "athlete": {"displayName": "Jakub Dobeš"},
+                        "status": {"name": "Confirmed"}}]},
+        {"homeAway": "away", "team": {"abbreviation": "TB"}, "probables": []}]}]}]}
+
+    class S:
+        def get(self, url, **kw):
+            return _Resp(espn if "espn" in url else {})
+
+    pr = st_mod.fetch_espn_probables(pd.Timestamp("2026-11-28"), session=S())
+    assert pr.iloc[0][["home_team", "away_team", "status"]].tolist() == ["NJD", "TBL", "Confirmed"]
+    slate = pd.DataFrame({"game_pk": [7], "home_team": ["NJD"], "away_team": ["TBL"]})
+    players = pd.DataFrame({"position": ["G", "G"], "gameid": [1, 2], "playerId": [111, 222],
+                            "name.default": ["J. Dobes", "A. Vasilevskiy"]})
+    starters, info = st_mod.resolve_starters(slate, pr, st_mod.goalie_directory(players), session=S())
+    assert starters == {7: (111, None)}  # accent-insensitive, away side left to projection
+    assert info.iloc[0]["goalie_id"] == 111

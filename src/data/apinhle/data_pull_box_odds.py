@@ -129,14 +129,22 @@ for iter_country in ['US', 'CA']:
 
         # Append - dataframe
         df = pd.concat([exist_df, final_df], axis= 0).reset_index(drop=True)
-        # Append the latest available data and replace the existing record
-        # Sort by gameId and startTimeUTC in descending order and drop duplicates based on gameId, keeping the last (latest) record
+        # Keep one record per game/market: the latest PRE-GAME snapshot (closest to the closing line).
+        # A snapshot taken after puck drop is an in-game price that already reflects the score, so it
+        # only survives when no pre-game snapshot exists. (Previously the newest snapshot always won,
+        # and runs triggered during games overwrote ~56% of 2026-27 pre-game lines with in-game prices.)
+        df['pregame'] = (pd.to_datetime(df['lastUpdatedUTC'], utc=True, errors='coerce')
+                         <= pd.to_datetime(df['startTimeUTC'], utc=True, errors='coerce'))
         df = df\
-            .sort_values(by=['gameid', 'lastUpdatedUTC', 'odds_description'], ascending=[True, False, False])\
-                .drop_duplicates(subset=['gameid', 'odds_description', 'bettingPartner'], keep='first')
+            .sort_values(by=['gameid', 'pregame', 'lastUpdatedUTC', 'odds_description'],
+                         ascending=[True, False, False, False])\
+                .drop_duplicates(subset=['gameid', 'odds_description', 'bettingPartner'], keep='first')\
+                    .drop(columns='pregame')
 
         # Append - json
         for iter_game in data['games']:
+            # Timestamp each raw snapshot so pre-game vs in-game prices can be told apart later
+            iter_game['lastUpdatedUTC'] = data.get('lastUpdatedUTC')
             exist_json.append(iter_game)
 
         # Save the data
