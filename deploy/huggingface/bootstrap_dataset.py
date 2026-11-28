@@ -1056,7 +1056,7 @@ def _upload_via_api(repo_id: str, token: str, staging_root: Path, is_private: bo
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Bootstrap and upload NHL Analytics panel datasets to Hugging Face.")
-    parser.add_argument("--repo", default="jjerlee/nhl-analytics", help="Target Hugging Face Dataset repo ID (default: jjerlee/nhl-analytics)")
+    parser.add_argument("--repo", default=os.environ.get("HF_DATASET_REPO") or "jjerlee/nhl-analytics", help="Target Hugging Face Dataset repo ID (default: jjerlee/nhl-analytics)")
     parser.add_argument("--token", default=None, help="Hugging Face access token (defaults to HF_TOKEN env variable)")
     parser.add_argument("--staging-dir", default=None, type=Path, help="Custom local staging directory")
     parser.add_argument("--skip-upload", action="store_true", help="Compile tables locally without uploading")

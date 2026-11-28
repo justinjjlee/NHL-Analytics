@@ -733,8 +733,8 @@ def sync_scoreboard_recaps(
         if non_llm_dates:
             try:
                 if token and HF_HUB_AVAILABLE:
-                    HfApi(token=token).restart_space("jjerlee/rinklytics")
-                    print(f"   ⚡ Triggered Hugging Face Space (jjerlee/rinklytics) ZeroGPU worker to upgrade {', '.join(non_llm_dates)} to LLM recaps.")
+                    HfApi(token=token).restart_space(os.environ.get("HF_SPACE_REPO") or "jjerlee/rinklytics")
+                    print(f"   ⚡ Triggered Hugging Face Space ({os.environ.get("HF_SPACE_REPO") or "jjerlee/rinklytics"}) ZeroGPU worker to upgrade {', '.join(non_llm_dates)} to LLM recaps.")
             except Exception as wake_err:
                 print(f"   ℹ️ Note waking Hugging Face Space: {wake_err}")
 
@@ -864,7 +864,7 @@ def run_sync(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Synchronize daily NHL Analytics updates to Hugging Face Datasets.")
-    parser.add_argument("--repo", default="jjerlee/nhl-analytics", help="Hugging Face Dataset repo ID (default: jjerlee/nhl-analytics)")
+    parser.add_argument("--repo", default=os.environ.get("HF_DATASET_REPO") or "jjerlee/nhl-analytics", help="Hugging Face Dataset repo ID (default: jjerlee/nhl-analytics)")
     parser.add_argument("--target", choices=["all", "box", "shifts", "recaps", "odds", "player"], default="all", help="Target domain to sync (default: all)")
     parser.add_argument("--season", type=int, default=None, help="Specific season year to process (e.g. 2026)")
     parser.add_argument("--token", default=None, help="Hugging Face access token (defaults to HF_TOKEN env variable)")

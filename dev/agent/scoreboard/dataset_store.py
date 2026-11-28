@@ -44,7 +44,7 @@ from dev.zamboni.recap_engine import (  # noqa: E402
 )
 
 
-DEFAULT_HF_REPO = "jjerlee/nhl-analytics"
+DEFAULT_HF_REPO = os.environ.get("HF_DATASET_REPO") or "jjerlee/nhl-analytics"  # override via HF_DATASET_REPO
 DEFAULT_HF_SUBDIR = "insights/scoreboard"
 HF_BASE_URL = f"https://huggingface.co/datasets/{DEFAULT_HF_REPO}/resolve/main"
 

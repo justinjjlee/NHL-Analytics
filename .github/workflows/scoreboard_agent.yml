@@ -17,6 +17,8 @@ env:
 jobs:
   run-scoreboard-agent:
     runs-on: ubuntu-24.04
+    # Writes recaps to the HF dataset: only run where a target dataset is configured
+    if: vars.HF_DATASET_REPO != ''
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -34,6 +36,8 @@ jobs:
       - name: Run Scoreboard Agent & Sync to Hugging Face
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: ${{ vars.HF_DATASET_REPO }}
+          HF_SPACE_REPO: ${{ vars.HF_SPACE_REPO }}
         run: |
           if [ -n "${{ github.event.inputs.target_date }}" ]; then
             python dev/agent/scoreboard/cli.py --date "${{ github.event.inputs.target_date }}" --record-hf --no-save
