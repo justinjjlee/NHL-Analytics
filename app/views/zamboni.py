@@ -153,8 +153,8 @@ st.markdown(
 # Alarm Protocol if Local LM Studio Server is Unreachable
 if agent.is_local and not lm_online:
     st.warning(
-        "⚠️ **LM Studio Local Server Alarm (`http://127.0.0.1:1234/v1` Unreachable)**: "
-        "The local LM Studio model server could not be reached. AGENT ZAMBONI has automatically "
+        f"⚠️ **Local Model Server Alarm (`{agent.synthesizer.lm_studio_url}` Unreachable)**: "
+        "The local model server (Ollama / LM Studio, set ZAMBONI_LLM_URL) could not be reached. AGENT ZAMBONI has automatically "
         "activated the deterministic **Algorithmic Guardrail & Reference Engine (`zamboni-guardrails-v1`)** "
         "so all methodology formulas and Hugging Face dataset queries continue without interruption.",
         icon="🚨",

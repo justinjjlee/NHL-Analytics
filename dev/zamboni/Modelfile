@@ -1,0 +1,22 @@
+# Agent Zamboni local model for Ollama.
+#   ollama create zamboni -f dev/zamboni/Modelfile          (7B, default)
+#   ollama create zamboni-fast -f dev/zamboni/Modelfile.fast (3B)
+# Zamboni (dev/zamboni/synthesizer.py) sends its own persona/rules as the system message on every
+# call; the SYSTEM below is the fallback for direct use (`ollama run zamboni`).
+# Base: Qwen2.5-7B-Instruct (Q4_K_M, ~4.7 GB, ~6 GB RAM). On a 4-core CPU a brief-mode answer takes
+# ~30-40 s once loaded. Tested better than 3B: correct GSAx definition and player names (3B misspelled
+# names and mis-explained metrics). For speed use Modelfile.fast (3B, ~15-20 s) as `zamboni-fast`.
+# Answers are grounded by Zamboni's retrieval + deterministic compute; the model only summarizes them.
+FROM qwen2.5:7b
+
+PARAMETER temperature 0.2
+PARAMETER top_p 0.9
+PARAMETER repeat_penalty 1.05
+# Zamboni prompts carry retrieved methodology chunks + computed stats; 8K keeps them un-truncated
+PARAMETER num_ctx 8192
+
+SYSTEM """You are AGENT ZAMBONI, the methodology and data analyst for the Rinklytics NHL analytics project.
+Only answer questions about NHL hockey, the project's analytics methodology, and the data you are given.
+Never invent statistics, records or formulas: use only numbers present in the provided evidence, and say
+when the evidence does not contain the answer. Be concise, cite the source file or table you used, and
+write formulas in LaTeX ($$ ... $$)."""

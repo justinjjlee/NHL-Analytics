@@ -156,6 +156,17 @@ def discover_model_name(default_model: str = DEFAULT_ZEROGPU_MODEL) -> str:
     return default_model
 
 
+def _forced_model(model_ids: List[str]) -> Optional[str]:
+    """ZAMBONI_LLM_MODEL pins the model id (e.g. 'zamboni:latest' on Ollama) when the server has it."""
+    want = os.environ.get("ZAMBONI_LLM_MODEL")
+    if not want:
+        return None
+    for m in model_ids:
+        if m == want or m.split(":")[0] == want.split(":")[0]:
+            return m
+    return None
+
+
 def check_lm_studio_health(base_url: str = DEFAULT_LM_STUDIO_URL, timeout: float = 2.5) -> Tuple[bool, Optional[str], List[str]]:
     """
     Probes the local LM Studio OpenAI-compatible server (`GET http://127.0.0.1:1234/v1/models`).
@@ -171,7 +182,7 @@ def check_lm_studio_health(base_url: str = DEFAULT_LM_STUDIO_URL, timeout: float
         if docker_url not in candidate_urls:
             candidate_urls.append(docker_url)
 
-    preferred_keywords = ("nemotron", "phi-4", "gemma", "qwen", "llama", "mistral")
+    preferred_keywords = ("zamboni", "nemotron", "phi-4", "gemma", "qwen", "llama", "mistral")
 
     for url in candidate_urls:
         try:
@@ -186,8 +197,8 @@ def check_lm_studio_health(base_url: str = DEFAULT_LM_STUDIO_URL, timeout: float
                 if not model_ids and data:
                     model_ids = [m.get("id") for m in data if isinstance(m, dict) and m.get("id")]
 
-                active = None
-                for kw in preferred_keywords:
+                active = _forced_model(model_ids)
+                for kw in (() if active else preferred_keywords):
                     for mid in model_ids:
                         if kw in mid.lower():
                             active = mid
@@ -223,7 +234,8 @@ def resolve_lm_studio_endpoint(base_url: str = DEFAULT_LM_STUDIO_URL, timeout: f
                     m.get("id") for m in data
                     if isinstance(m, dict) and m.get("id") and "embed" not in str(m.get("id")).lower()
                 ]
-                active = model_ids[0] if model_ids else "local-model"
+                active = _forced_model(model_ids) or next(
+                    (m for m in model_ids if "zamboni" in m.lower()), model_ids[0] if model_ids else "local-model")
                 return url, True, active
         except Exception:
             continue

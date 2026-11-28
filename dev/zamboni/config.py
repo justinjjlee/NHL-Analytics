@@ -7,6 +7,7 @@ LM Studio local configuration, rate-limit thresholds, and guardrail parameters.
 
 from __future__ import annotations
 
+import os
 from typing import Dict, Any
 
 # ── Endpoints & Repositories ──────────────────────────────────────────────────
@@ -15,7 +16,7 @@ HF_SPACE_REPO = "jjerlee/rinklytics"
 HF_DATASET_BASE = f"https://huggingface.co/datasets/{HF_DATASET_REPO}/resolve/main"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/justinjjlee/NHL-Analytics/main"
 
-DEFAULT_LM_STUDIO_URL = "http://127.0.0.1:1234/v1"
+DEFAULT_LM_STUDIO_URL = os.environ.get("ZAMBONI_LLM_URL") or "http://127.0.0.1:1234/v1"  # any OpenAI-compatible server (LM Studio, Ollama: http://127.0.0.1:11434/v1)
 DEFAULT_ZEROGPU_MODEL = "nvidia/Nemotron-Mini-4B-Instruct"
 DEFAULT_ALGORITHMIC_STAMP = "zamboni-guardrails-v1"
 

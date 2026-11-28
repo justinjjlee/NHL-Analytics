@@ -7,15 +7,24 @@ and serve the Rinklytics dashboard at http://localhost:8501 (Model Predictions p
   .\run_local.ps1 -NoRefresh      # just serve what is already built
   .\run_local.ps1 -Lan            # also reachable from other devices on your network
   .\run_local.ps1 -Port 8600
+  .\run_local.ps1 -FastLLM        # Agent Zamboni on the 3B model (~15-20 s answers) instead of 7B (~30-40 s)
+  .\run_local.ps1 -NoLLM          # Agent Zamboni without a model (deterministic answers only)
 
 The fork's GitHub Actions already commit fresh data daily, so the default refresh is `git pull`.
 -FetchApi runs the pullers locally (changes latest/ in your working tree; commit or discard them).
+
+Agent Zamboni uses a local Ollama install (portable, default E:\Ollama, models in E:\Ollama\models):
+the server is started if needed, the `zamboni` model is created from dev\zamboni\Modelfile if missing,
+and Zamboni runs in "brief" mode (short model summary over the verified deterministic answer).
 #>
 param(
     [switch]$NoRefresh,
     [switch]$FetchApi,
     [switch]$NoPredict,
     [switch]$Lan,
+    [switch]$NoLLM,
+    [switch]$FastLLM,
+    [string]$OllamaDir = "E:\Ollama",
     [int]$Port = 8501
 )
 # Windows PowerShell 5.1 turns any stderr output of a native program (e.g. Python warnings) into an
@@ -58,6 +67,47 @@ if (-not $NoPredict) {
     Write-Host "Predicting slate for $today ..."
     & $Py -W ignore packages\nhl_model\nhl_model\scripts\predict_tomorrow.py --date $today --out "outputs\predictions_$today.csv"
     Test-Step "predict_tomorrow"
+}
+
+$env:LOCAL_STREAMLIT = "true"
+$Ollama = Join-Path $OllamaDir "ollama.exe"
+if (-not $NoLLM -and (Test-Path $Ollama)) {
+    $env:OLLAMA_MODELS = Join-Path $OllamaDir "models"
+    $env:OLLAMA_HOST = "127.0.0.1:11434"      # this PC only
+    $env:OLLAMA_KEEP_ALIVE = "30m"            # keep the model in RAM between questions
+    $up = $false
+    try { Invoke-RestMethod "http://127.0.0.1:11434/api/version" -TimeoutSec 2 | Out-Null; $up = $true } catch {}
+    if (-not $up) {
+        Write-Host "Starting Ollama ($Ollama) ..."
+        Start-Process -FilePath $Ollama -ArgumentList "serve" -WindowStyle Hidden `
+            -RedirectStandardOutput (Join-Path $OllamaDir "serve.out.log") -RedirectStandardError (Join-Path $OllamaDir "serve.log")
+        for ($i = 0; $i -lt 30 -and -not $up; $i++) {
+            Start-Sleep -Seconds 1
+            try { Invoke-RestMethod "http://127.0.0.1:11434/api/version" -TimeoutSec 2 | Out-Null; $up = $true } catch {}
+        }
+    }
+    if ($up) {
+        $model = if ($FastLLM) { "zamboni-fast" } else { "zamboni" }
+        $modelfile = if ($FastLLM) { "dev\zamboni\Modelfile.fast" } else { "dev\zamboni\Modelfile" }
+        $have = (Invoke-RestMethod "http://127.0.0.1:11434/api/tags").models.name
+        if (-not ($have -contains "$($model):latest")) {
+            Write-Host "Creating Ollama model '$model' from $modelfile (downloads the base model the first time) ..."
+            & $Ollama create $model -f $modelfile
+        }
+        $env:ZAMBONI_LLM_URL = "http://127.0.0.1:11434/v1"
+        $env:ZAMBONI_LLM_MODEL = $model
+        $env:ZAMBONI_LLM_MODE = "brief"
+        $env:ZAMBONI_LLM_TIMEOUT = "300"
+        # Load the model into RAM in the background so the first question doesn't wait for it
+        Start-Job -ScriptBlock { param($m) Invoke-RestMethod "http://127.0.0.1:11434/api/generate" -Method Post `
+            -Body (@{ model = $m; keep_alive = "30m" } | ConvertTo-Json) -ContentType "application/json" -TimeoutSec 600 } `
+            -ArgumentList $model | Out-Null
+        Write-Host "Agent Zamboni: local model '$model' via Ollama (brief mode)"
+    } else {
+        Write-Warning "Ollama did not start; Agent Zamboni will use deterministic answers"
+    }
+} elseif (-not $NoLLM) {
+    Write-Host "Ollama not found at $Ollama; Agent Zamboni will use deterministic answers (see -OllamaDir)"
 }
 
 $env:RINKLYTICS_DATA_DIR = Join-Path $Root "deploy\huggingface\staging_data"

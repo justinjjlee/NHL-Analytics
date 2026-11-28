@@ -44,6 +44,70 @@ logger = logging.getLogger("ZamboniAgent.Synthesizer")
 MAX_OBSERVATION_CHARS = 1500
 MAX_PROJECTED_CHUNKS = 2
 
+# Small local models (e.g. Ollama `zamboni` = Qwen2.5-3B on CPU) are slow (~10 tok/s) and lose accuracy
+# when rewriting evidence. ZAMBONI_LLM_MODE=brief makes the model write only a short plain-language
+# summary on top of the verbatim deterministic answer, and drops the summary if it cites any number
+# that is not in the evidence. ZAMBONI_LLM_MODE=full (default) keeps the original full-synthesis path.
+LLM_MODE = os.environ.get("ZAMBONI_LLM_MODE", "full").strip().lower()
+LLM_TIMEOUT_SEC = float(os.environ.get("ZAMBONI_LLM_TIMEOUT", "90"))
+BRIEF_MAX_TOKENS = int(os.environ.get("ZAMBONI_BRIEF_TOKENS", "220"))
+_NUM_RE = re.compile(r"(?<![\w.])[-+]?\d+(?:[.,]\d+)*(?:\.\d+)?%?")
+
+
+def _numbers(text: str) -> set:
+    """Numbers in text, normalized (commas/percent stripped). Single-digit integers are ignored
+    because they are mostly list counts ("top 3"), not statistics."""
+    out = set()
+    for m in _NUM_RE.findall(text or ""):
+        n = m.replace(",", "").rstrip("%").lstrip("+")
+        try:
+            v = float(n)
+        except ValueError:
+            continue
+        if "." not in n and abs(v) < 10:
+            continue
+        out.add(n.lstrip("0") or "0")
+        out.add(str(v))
+    return out
+
+
+_NAME_RE = re.compile(r"\b[A-ZÀ-Ý][a-zà-ÿ'’-]{2,}\b")
+_COMMON_CAPS = {
+    "the", "this", "these", "that", "those", "however", "it", "its", "in", "according", "based", "overall",
+    "both", "while", "with", "for", "an", "their", "they", "he", "she", "his", "her", "also", "note", "yes",
+    "summary", "there", "when", "where", "which", "what", "who", "how", "goals", "goaltenders", "goalies",
+    "teams", "team", "players", "season", "data", "using", "by", "on", "at", "of", "and", "or", "but", "to",
+    "le", "la", "les", "des", "une", "un", "ce", "cette", "selon", "cependant", "en", "dans", "pour", "avec",
+}
+# Evidence uses tricodes (MIN, OTT), so city / nickname words are always allowed.
+_COMMON_CAPS |= {w.lower() for w in (
+    "Anaheim Ducks Boston Bruins Buffalo Sabres Calgary Flames Carolina Hurricanes Chicago Blackhawks "
+    "Colorado Avalanche Columbus Blue Jackets Dallas Stars Detroit Red Wings Edmonton Oilers Florida Panthers "
+    "Los Angeles Kings Minnesota Wild Montreal Montréal Canadiens Nashville Predators New Jersey Devils "
+    "York Islanders Rangers Ottawa Senators Philadelphia Flyers Pittsburgh Penguins San Jose Sharks Seattle "
+    "Kraken St. Louis Blues Tampa Bay Lightning Toronto Maple Leafs Utah Mammoth Hockey Club Vancouver Canucks "
+    "Vegas Golden Knights Washington Capitals Winnipeg Jets Arizona Coyotes NHL"
+).split()}
+
+
+def unsupported_names(summary: str, evidence: str) -> List[str]:
+    """Capitalized words (player/team names) in the summary that never appear in the evidence.
+    Catches small models misspelling or inventing names (e.g. 'Ulvestad' for 'Wallstedt')."""
+    ev = (evidence or "").lower()
+    return [w for w in _NAME_RE.findall(summary or "")
+            if w.lower() not in _COMMON_CAPS and w.lower() not in ev]
+
+
+def unsupported_numbers(summary: str, evidence: str) -> List[str]:
+    """Numbers that appear in the summary but nowhere in the evidence."""
+    ev = _numbers(evidence)
+    bad = []
+    for m in _NUM_RE.findall(summary or ""):
+        cand = _numbers(m)
+        if cand and not (cand & ev):
+            bad.append(m)
+    return bad
+
 
 def is_french_language(query: str, lang: str = "EN") -> bool:
     """Detects whether user query or session context should be answered in French."""
@@ -287,6 +351,37 @@ class ZamboniSynthesizer:
 
         return "\n\n".join(parts), DEFAULT_ALGORITHMIC_STAMP
 
+    def _synthesize_brief(self, query, algo_answer, algo_stamp, projected_context, persona, is_fr, telemetry):
+        """Local small-model path: short grounded summary + verbatim deterministic answer."""
+        evidence = f"{algo_answer}\n\n{projected_context}"
+        system_prompt = self._build_static_system_prompt(persona)
+        user_prompt = (
+            f"USER QUESTION:\n{query}\n\n"
+            f"VERIFIED REFERENCE ANSWER (ground truth, shown to the user below your summary):\n"
+            f"{truncate_observation(algo_answer, max_chars=3500)}\n\n"
+            "Write a 2-4 sentence plain-language summary that directly answers the question. "
+            "Use ONLY facts and numbers that appear in the reference answer; copy numbers exactly; "
+            "if the reference does not answer the question, say so. No headings, no formulas, no lists."
+            + ("\nRéponds en français." if is_fr else "")
+        )
+        messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]
+        if not self.is_local:
+            return algo_answer, algo_stamp, telemetry
+        res = self._call_lm_studio(messages, temperature=RETRY_TEMPERATURE, max_tokens=BRIEF_MAX_TOKENS)
+        if res is None:
+            return algo_answer, algo_stamp, telemetry
+        summary, model_stamp = res
+        ctx = evidence + "\n" + query
+        bad = unsupported_numbers(summary, ctx) + unsupported_names(summary, ctx)
+        if bad:
+            telemetry.critic_passed = False
+            telemetry.critic_feedback = f"Summary dropped: numbers/names not in evidence {bad[:5]}"
+            logger.info(telemetry.critic_feedback)
+            return algo_answer, algo_stamp, telemetry
+        label = "Résumé" if is_fr else "Summary"
+        combined = f"**{label}** ({model_stamp}): {summary.strip()}\n\n---\n\n{algo_answer}"
+        return combined, f"{model_stamp}+{algo_stamp}", telemetry
+
     def _call_lm_studio(
         self,
         messages: List[dict],
@@ -307,7 +402,7 @@ class ZamboniSynthesizer:
             "max_tokens": max_tokens,
         }
         try:
-            resp = requests.post(url, json=payload, timeout=90)
+            resp = requests.post(url, json=payload, timeout=LLM_TIMEOUT_SEC)
             if resp.status_code == 200:
                 data = resp.json()
                 raw_content = data["choices"][0]["message"]["content"]
@@ -417,6 +512,10 @@ class ZamboniSynthesizer:
 
         if force_mode == "algorithmic":
             return algo_answer, algo_stamp, telemetry
+
+        if LLM_MODE == "brief":
+            return self._synthesize_brief(query, algo_answer, algo_stamp, projected_context,
+                                          active_persona, is_fr, telemetry)
 
         system_prompt = self._build_static_system_prompt(active_persona)
         lang_note = (
