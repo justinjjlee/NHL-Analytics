@@ -162,11 +162,36 @@ for _, r in df.iterrows():
         "Model total": round(r["pred_total_goals"], 2),
         "Over % market / model": (f"{_pct(r['p_over_market'])} / {_pct(r['p_over_model'])}"
                                   if pd.notna(r["p_over_market"]) else ""),
+        "Over: model − market": (_pct(r["p_over_model"] - r["p_over_market"])
+                                 if pd.notna(r["p_over_market"]) and pd.notna(r["p_over_model"]) else None),
         "Home goalie": _goalie(r, "home"),
         "Away goalie": _goalie(r, "away"),
         "Final": bool(r.get("already_final", False)),
     })
-st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+
+EDGE_COLS = ["Model − market", "Over: model − market"]
+
+
+def _edge_color(v):
+    """Green when the model rates the home team / the over higher than the market, red when lower.
+    Shading grows with the gap; gaps under 1 point are left plain (noise)."""
+    if v is None or pd.isna(v) or abs(v) < 1:
+        return ""
+    alpha = 0.15 + 0.5 * min(abs(v), 10) / 10
+    rgb = "34, 197, 94" if v > 0 else "239, 68, 68"
+    return f"background-color: rgba({rgb}, {alpha:.2f})"
+
+
+table = pd.DataFrame(rows)
+styled = (table.style
+          .map(_edge_color, subset=EDGE_COLS)
+          .format({"Home win % (blend)": "{:.1f}", "Market home %": "{:.1f}", "Model home %": "{:.1f}",
+                   "Model − market": "{:+.1f}", "Over: model − market": "{:+.1f}", "O/U line": "{:.1f}",
+                   "Model total": "{:.2f}"}, na_rep=""))
+st.dataframe(styled, hide_index=True, width="stretch")
+st.caption("🟩 model rates the home team (or the over) higher than the market · 🟥 lower (i.e. it favours the "
+           "away team / the under) · darker = bigger gap. Colour shows disagreement, not expected profit: "
+           "the backtest found no edge, and ⚠ gaps of 8+ points are usually missing news.")
 upd = df["odds_updated_utc"].dropna()
 st.caption(
     f"{len(df)} games · trained on {int(df['n_train_games'].iloc[0]):,} completed games · "
