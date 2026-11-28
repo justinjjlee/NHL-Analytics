@@ -11,6 +11,7 @@ Usage (from repo root):  python src/data/apinhle/repair_box_team.py [years...]
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 BOX_DIR = Path(__file__).resolve().parents[3] / "latest" / "box"
@@ -31,10 +32,17 @@ def repair(year: int) -> None:
     key = t.set_index(["gameid", "teamloc"]).index
     new = agg.reindex(key)
     have = new["shots"].notna().to_numpy()
-    for c in MAP.values():
+    cols = list(MAP.values())
+    old = t.loc[have, cols].to_numpy(dtype=float)
+    upd = new[cols].to_numpy(dtype=float)[have]
+    changed = ~np.isclose(old, upd, equal_nan=True).all(axis=1)
+    if not changed.any():
+        print(f"{year}: already consistent with player files ({t['shots'].mean():.1f} shots/team-game)")
+        return  # don't rewrite: keeps the working tree clean for git pull
+    for c in cols:
         t.loc[have, c] = new[c].to_numpy()[have]
     t.to_csv(ft, index=False)
-    print(f"{year}: shots/team-game {before:.1f} -> {t['shots'].mean():.1f}  ({have.sum()}/{len(t)} rows repaired)")
+    print(f"{year}: shots/team-game {before:.1f} -> {t['shots'].mean():.1f}  ({changed.sum()}/{len(t)} rows repaired)")
 
 
 if __name__ == "__main__":
