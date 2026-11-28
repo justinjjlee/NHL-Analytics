@@ -22,7 +22,9 @@ import streamlit as st
 from typing import Dict, List, Optional, Tuple
 
 # ── Endpoint Constants ────────────────────────────────────────────────────────
-HF_DATASET_BASE = "https://huggingface.co/datasets/jjerlee/nhl-analytics/resolve/main"
+# RINKLYTICS_DATA_DIR=<folder> reads the same parquet layout from disk (local hosting, see run_local.ps1);
+# otherwise HF_DATASET_REPO selects the Hugging Face dataset (default: upstream jjerlee/nhl-analytics).
+HF_DATASET_BASE = (os.environ.get("RINKLYTICS_DATA_DIR") or f"https://huggingface.co/datasets/{os.environ.get('HF_DATASET_REPO') or 'jjerlee/nhl-analytics'}/resolve/main").replace("\\", "/").rstrip("/")
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/justinjjlee/NHL-Analytics/main"
 
 

@@ -9,6 +9,7 @@ Collectively evaluates raw game feeds to compute:
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
@@ -85,7 +86,7 @@ class SeasonAnalyticsProvider:
                     )
                 s_df = pd.DataFrame(s_rows)
             else:
-                url = "https://huggingface.co/datasets/jjerlee/nhl-analytics/resolve/main/data/games.parquet"
+                url = (os.environ.get("RINKLYTICS_DATA_DIR") or f"https://huggingface.co/datasets/{os.environ.get('HF_DATASET_REPO') or 'jjerlee/nhl-analytics'}/resolve/main").replace("\\", "/").rstrip("/") + "/data/games.parquet"
                 df = pd.read_parquet(url)
                 s_df = df[(df["season"] == season) & (df["game_date"] <= target_date)]
 

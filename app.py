@@ -40,7 +40,7 @@ def _discover_recent_completed_dates(limit: int = 2) -> list[str]:
 
     # 1. Primary: Discover completed dates from Hugging Face dataset
     try:
-        url = "https://huggingface.co/datasets/jjerlee/nhl-analytics/resolve/main/data/games.parquet"
+        url = (os.environ.get("RINKLYTICS_DATA_DIR") or f"https://huggingface.co/datasets/{os.environ.get('HF_DATASET_REPO') or 'jjerlee/nhl-analytics'}/resolve/main").replace("\\", "/").rstrip("/") + "/data/games.parquet"
         df = pd.read_parquet(url, columns=["date"])
         if not df.empty and "date" in df.columns:
             found = sorted(pd.to_datetime(df["date"]).dt.strftime("%Y-%m-%d").dropna().unique().tolist(), reverse=True)

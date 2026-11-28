@@ -85,7 +85,7 @@ class ShiftAndTrendDataProvider:
                 logger.warning("Could not read local %s: %s", local_team_csv, e)
 
         # Remote fallback to Hugging Face dataset if local CSVs not present
-        hf_base = "https://huggingface.co/datasets/jjerlee/nhl-analytics/resolve/main/measurement/action/shifts"
+        hf_base = (os.environ.get("RINKLYTICS_DATA_DIR") or f"https://huggingface.co/datasets/{os.environ.get('HF_DATASET_REPO') or 'jjerlee/nhl-analytics'}/resolve/main").replace("\\", "/").rstrip("/") + "/measurement/action/shifts"
         if cls._line_trends_df is None:
             try:
                 cls._line_trends_df = pd.read_parquet(f"{hf_base}/game_line_trends_l5.parquet")

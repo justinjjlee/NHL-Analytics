@@ -109,6 +109,7 @@ BLOCKING_SHOTS = st.Page(page="views/blocking_shots.py", title=t("nav_blocking_s
 HIT_IMPACT = st.Page(page="views/hit_impact.py", title=t("nav_hit_impact"), url_path="hit-impact")
 SKATER_STATS = st.Page(page="views/skater_stats.py", title=t("nav_skater_stats"), url_path="skater-stats")
 GOALIE_STATS = st.Page(page="views/goalie_stats.py", title=t("nav_goalie_stats"), url_path="goalie-stats")
+MODEL = st.Page(page="views/model_predictions.py", title="Model Predictions", url_path="model-predictions")
 
 # Add logo at the top
 #st.image(get_asset_path("img_main.jpeg"), width=120)
@@ -116,7 +117,7 @@ GOALIE_STATS = st.Page(page="views/goalie_stats.py", title=t("nav_goalie_stats")
 # Create navigation
 pages = {
     t("nav_bienvenue"): [HOME, ZAMBONI],
-    t("nav_team"): [SCOREBOARD, GAME_RECAPS, TEAM_MAP, TEAM_SEASON_STATS, REBUILD_TRACKER],
+    t("nav_team"): [SCOREBOARD, MODEL, GAME_RECAPS, TEAM_MAP, TEAM_SEASON_STATS, REBUILD_TRACKER],
     t("nav_skaters"): [SKATER_STATS, GOALIE_STATS, SKATERS],
     t("nav_action"): [BLOCKING_SHOTS, HIT_IMPACT],
 }
