@@ -83,12 +83,16 @@ def _blend(p_market, p_model, w):
     return 1 / (1 + np.exp(-((1 - w) * lg(p_market) + w * lg(p_model))))
 
 
+
+GOALIE_MARK = {"Confirmed": "✓", "Expected": "(exp.)", "manual": "(manual)", "projected": "(proj.)"}
+
+
 def _goalie(r, side):
     name = r.get(f"goalie_name_{side}")
-    src = r.get(f"goalie_source_{side}", "")
+    src = str(r.get(f"goalie_source_{side}", "") or "")
     if not isinstance(name, str) or not name:
-        name = "projected" if src == "projected" else "?"
-    return f"{name} ({src})" if src and src not in ("projected",) else name
+        name = "TBD"
+    return f"{name} {GOALIE_MARK.get(src, '')}".strip()
 
 
 def _pct(x):
@@ -114,42 +118,61 @@ def zamboni_explain(facts: str, n_picks: int):
     return explain(facts, n_picks)
 
 
+# ── View state ────────────────────────────────────────────────────────────────────────────────────
+# Every view control uses an mp_* session key, so "Reset view" only has to drop those keys.
+VIEWS = {
+    "Overview": ["Start (ET)", "Matchup", "Home win % (blend)", "Model − market", "DK home / away", "O/U line",
+                 "Over: model − market"],
+    "Moneyline": ["Start (ET)", "Matchup", "Home win % (blend)", "Market home %", "Model home %", "Model − market",
+                  "DK home / away"],
+    "Totals": ["Start (ET)", "Matchup", "O/U line", "Model total", "Over % market / model", "Over: model − market"],
+    "Goalies": ["Start (ET)", "Matchup", "Away goalie", "Home goalie", "Home win % (blend)", "Model − market"],
+}
+FILTERS = ["⚠ Check news", "Has line", "Not started"]
+
+
+def reset_view():
+    for k in [k for k in st.session_state if k.startswith("mp_") and not k.startswith("mp_llm_")]:
+        del st.session_state[k]
+
+
 # This page is a wide table; the rest of the app stays centered.
 st.set_page_config(page_title="Model Predictions · Rinklytics", page_icon="🏒",
                    layout="wide" if st.session_state.get("mp_wide", True) else "centered")
-st.title("Model Predictions")
+
 card = load_card()
 w_model = float(card.get("blend_weight_model", 0.1))
+w_tot = float(card.get("blend_weight_totals", 0.0))
 today = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
 files = sorted(glob.glob(os.path.join(OUT_DIR, "predictions_*.csv")), reverse=True)
 dates = [os.path.basename(f)[12:22] for f in files]
 
-c1, c3, c2 = st.columns([3, 3, 1.4], vertical_alignment="bottom")
-with c2:
+st.title("Model Predictions")
+if not dates:
+    st.info("No predictions yet. Open **⚙ Settings** and run today's slate, or run `run_local.ps1`.")
+
+# ── Toolbar: slate · columns · filters · reset · settings ─────────────────────────────────────────
+t1, t2, t3, t4, t5 = st.columns([1.3, 2.6, 2.2, 0.9, 0.9], vertical_alignment="bottom")
+day = t1.selectbox("Slate", dates, index=0, key="mp_day",
+                   format_func=lambda d: pd.Timestamp(d).strftime("%a %b %-d" if os.name != "nt" else "%a %b %#d"))
+view = t2.segmented_control("Columns", list(VIEWS) + ["All"], default="Overview", key="mp_view") or "Overview"
+filters = t3.pills("Show only", FILTERS, selection_mode="multi", default=[], key="mp_filters")
+t4.button("Reset view", icon=":material/restart_alt:", on_click=reset_view, width="stretch",
+          help="Back to the latest slate, Overview columns, no filters, wide layout")
+with t5.popover("Settings", icon=":material/settings:", width="stretch"):
     st.toggle("Wide layout", key="mp_wide", value=True)
-    if st.button(f"Run for {today}", width="stretch",
+    if st.button(f"Run predictions for {today}", icon=":material/play_arrow:", width="stretch",
                  help="Fetches the schedule, ESPN probable goalies and the current DraftKings line, "
                       "retrains, and predicts today's slate (~1 min)"):
         with st.spinner("Predicting..."):
-            log = run_predictions(today)
-        st.code(log or "done", language="text")
+            st.session_state["mp_run_log"] = run_predictions(today)
         st.rerun()
-with c1:
-    if not dates:
-        st.info("No predictions yet. Click **Run** or run `run_local.ps1`.")
-        st.stop()
-    day = st.selectbox("Slate", dates, index=0)
-with c3:
-    VIEWS = {
-        "Overview": ["Start (ET)", "Matchup", "Home win % (blend)", "Model − market", "DK home / away", "O/U line",
-                     "Over: model − market", "Check", "Home goalie", "Away goalie"],
-        "Moneyline": ["Start (ET)", "Matchup", "Home win % (blend)", "Market home %", "Model home %", "Model − market",
-                      "DK home / away", "Check"],
-        "Totals": ["Start (ET)", "Matchup", "O/U line", "Model total", "Over % market / model", "Over: model − market"],
-        "Goalies": ["Start (ET)", "Matchup", "Home goalie", "Away goalie", "Model − market", "Check"],
-    }
-    view = st.segmented_control("Columns", list(VIEWS) + ["All"], default="Overview", key="mp_view") or "Overview"
+    if st.session_state.get("mp_run_log"):
+        st.code(st.session_state["mp_run_log"][-800:], language="text")
+if not dates:
+    st.stop()
 
+# ── Data ──────────────────────────────────────────────────────────────────────────────────────────
 df = pd.read_csv(os.path.join(OUT_DIR, f"predictions_{day}.csv"))
 season = int(day[:4]) if int(day[5:7]) >= 8 else int(day[:4]) - 1
 market_src = "captured when the prediction ran"
@@ -162,7 +185,7 @@ if "market_home" not in df or df["market_home"].isna().all():
         df = df.merge(mk[[c for c in ("game_pk", "market_home", "dk_home", "dk_away", "ou_line", "p_over_market",
                                       "over_odds", "under_odds", "odds_updated_utc") if c in mk]],
                       on="game_pk", how="left")
-    market_src = "latest stored pre-game line (latest/box odds feed)"
+    market_src = "latest stored pre-game line"
 for c in ("market_home", "dk_home", "dk_away", "ou_line", "odds_updated_utc", "p_over_market", "over_odds",
           "under_odds"):
     if c not in df:
@@ -177,18 +200,67 @@ if "p_over_model" not in df or df["p_over_model"].isna().all():
     except Exception:
         df["p_over_model"] = np.nan
 df["gap"] = df["pred_home_win_prob"] - df["market_home"]
+df["flagged"] = df["gap"].abs() >= FLAG_GAP
+df["final"] = df.get("already_final", False)
+df["final"] = df["final"].fillna(False).astype(bool)
 
-rows = []
-for _, r in df.iterrows():
-    gap = r["gap"]
-    rows.append({
-        "Start (ET)": _start_et(r["game_date"]),
-        "Matchup": f"{r['away_team']} @ {r['home_team']}",
+P = _import("picks")
+cand = P.candidates(df, w_model, w_tot)
+picks = P.top_picks(cand, 5)
+
+# ── Summary line + KPI strip ──────────────────────────────────────────────────────────────────────
+upd = pd.to_datetime(df["odds_updated_utc"].dropna(), utc=True, errors="coerce").dropna()
+srcs = pd.concat([df.get("goalie_source_home", pd.Series(dtype=str)),
+                  df.get("goalie_source_away", pd.Series(dtype=str))])
+st.caption(
+    f"DraftKings line {market_src}"
+    + (f", updated {upd.max().tz_convert('America/New_York').strftime('%I:%M %p').lstrip('0')} ET" if len(upd) else
+       " (no line found)")
+    + f" · trained on {int(df['n_train_games'].iloc[0]):,} games · headline = market blended with "
+    f"{w_model:.0%} model weight. The model has shown no edge over the market; see **Model quality**.")
+k = st.columns(5)
+k[0].metric("Games", len(df), border=True,
+            help=f"{int(df['final'].sum())} already final" if df["final"].any() else None)
+k[1].metric("With a line", f"{int(df['market_home'].notna().sum())} / {len(df)}", border=True)
+k[2].metric("Qualifying picks", len(picks), border=True, help="Sides clearing the top-picks screen (tab)")
+k[3].metric("⚠ Check news", int(df["flagged"].sum()), border=True,
+            help=f"Model {100 * FLAG_GAP:.0f}+ pts from the market: usually missing news, not value")
+k[4].metric("Goalies confirmed", f"{int((srcs == 'Confirmed').sum())} / {2 * len(df)}", border=True,
+            help="Run again closer to puck drop for more confirmed starters")
+
+tab_slate, tab_picks, tab_inj, tab_quality = st.tabs(
+    ["Slate", f"Top picks ({len(picks)})", f"Injuries{' ⚠' if df['flagged'].any() else ''}", "Model quality"])
+
+# ── Slate ─────────────────────────────────────────────────────────────────────────────────────────
+EDGE_COLS = ["Model − market", "Over: model − market"]
+
+
+def _edge_color(v):
+    """Green when the model rates the home team / the over higher than the market, red when lower.
+    Shading grows with the gap; gaps under 1 point are left plain (noise)."""
+    if v is None or pd.isna(v) or abs(v) < 1:
+        return ""
+    alpha = 0.12 + 0.43 * min(abs(v), 10) / 10
+    rgb = "34, 197, 94" if v > 0 else "239, 68, 68"
+    return f"background-color: rgba({rgb}, {alpha:.2f})"
+
+
+with tab_slate:
+    view_df = df
+    if "⚠ Check news" in filters:
+        view_df = view_df[view_df["flagged"]]
+    if "Has line" in filters:
+        view_df = view_df[view_df["market_home"].notna()]
+    if "Not started" in filters:
+        start = pd.to_datetime(view_df["game_date"], utc=True, errors="coerce")
+        view_df = view_df[~view_df["final"] & (start > pd.Timestamp.now(tz="UTC"))]
+    rows = [{
+        "Start (ET)": "Final" if r["final"] else _start_et(r["game_date"]),
+        "Matchup": f"{r['away_team']} @ {r['home_team']}" + (" ⚠" if r["flagged"] else ""),
         "Home win % (blend)": _pct(r["pred_home_win_prob_blend"]),
         "Market home %": _pct(r["market_home"]),
         "Model home %": _pct(r["pred_home_win_prob"]),
-        "Model − market": _pct(gap),
-        "Check": "⚠ check news" if pd.notna(gap) and abs(gap) >= FLAG_GAP else "",
+        "Model − market": _pct(r["gap"]),
         "DK home / away": f"{_american(r['dk_home'])} / {_american(r['dk_away'])}" if pd.notna(r["dk_home"]) else "",
         "O/U line": r["ou_line"] if pd.notna(r["ou_line"]) else None,
         "Model total": round(r["pred_total_goals"], 2),
@@ -196,47 +268,71 @@ for _, r in df.iterrows():
                                   if pd.notna(r["p_over_market"]) else ""),
         "Over: model − market": (_pct(r["p_over_model"] - r["p_over_market"])
                                  if pd.notna(r["p_over_market"]) and pd.notna(r["p_over_model"]) else None),
-        "Home goalie": _goalie(r, "home"),
         "Away goalie": _goalie(r, "away"),
-        "Final": bool(r.get("already_final", False)),
-    })
+        "Home goalie": _goalie(r, "home"),
+    } for _, r in view_df.iterrows()]
+    if not rows:
+        st.info("No games match the filters. Clear them or press **Reset view**.")
+    else:
+        table = pd.DataFrame(rows)
+        styled = (table.style
+                  .map(_edge_color, subset=EDGE_COLS)
+                  .format({"Home win % (blend)": "{:.1f}", "Market home %": "{:.1f}", "Model home %": "{:.1f}",
+                           "Model − market": "{:+.1f}", "Over: model − market": "{:+.1f}", "O/U line": "{:.1f}",
+                           "Model total": "{:.2f}"}, na_rep="–"))
+        cc = st.column_config
+        st.dataframe(
+            styled, hide_index=True, width="stretch",
+            height=35 * (len(table) + 1) + 3,  # every game visible, no inner scrollbar
+            column_order=None if view == "All" else VIEWS[view],
+            column_config={
+                "Start (ET)": cc.TextColumn(width="small"),
+                "Matchup": cc.TextColumn(pinned=True, width="small", help="⚠ = model 8+ pts from the market"),
+                "Home win % (blend)": cc.NumberColumn("Home win %", help="Market price nudged by the model (blend). "
+                                                                         "The number to use."),
+                "Market home %": cc.NumberColumn("Market %", help="De-vigged DraftKings moneyline"),
+                "Model home %": cc.NumberColumn("Model %", help="Raw model, before blending"),
+                "Model − market": cc.NumberColumn("Gap (pts)", help="Raw model minus market, home win"),
+                "DK home / away": cc.TextColumn("DK home / away"),
+                "O/U line": cc.NumberColumn("O/U"),
+                "Over % market / model": cc.TextColumn("Over % mkt / model"),
+                "Over: model − market": cc.NumberColumn("Over gap (pts)",
+                                                        help="Model P(over) minus market P(over) at the posted line"),
+                "Away goalie": cc.TextColumn(width="medium"), "Home goalie": cc.TextColumn(width="medium"),
+            },
+        )
+    st.caption("Gap colours: 🟩 model higher than the market (home team / over) · 🟥 lower · darker = bigger. "
+               "They show disagreement, not value. ⚠ = 8+ pt gap, check news. "
+               "Goalies: ✓ confirmed · (exp.) expected · (proj.) projected from recent usage.")
+
+# ── Top picks ─────────────────────────────────────────────────────────────────────────────────────
 
 
-def render_picks(df: pd.DataFrame) -> None:
-    """Top 5 moneyline / total sides from the deterministic screen (src/picks.py), explained by Zamboni."""
-    P = _import("picks")
-    w_tot = float(card.get("blend_weight_totals", 0.0))
-    cand = P.candidates(df, w_model, w_tot)
-    picks = P.top_picks(cand, 5)
-    st.subheader("Top picks · moneyline & totals")
-    with st.container(border=True):
-        k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Qualifying picks", len(picks))
-        k2.metric("Sides screened", len(cand), help="Home/away moneyline and over/under for every priced game")
-        k3.metric("EV bar", f"{100 * P.MIN_EV:.0f}%", help="Expected value at the DraftKings price, after the margin")
-        need = P.required_model_gap(w_model)
-        k4.metric("Model gap needed", f"~{100 * need:.0f} pts" if np.isfinite(need) else "n/a",
-                  help="How far the raw model must beat a -110 coin-flip line for the blend to clear the bar. "
-                       f"Gaps of {100 * FLAG_GAP:.0f}+ pts are treated as missing news, so this is rarely met.")
+def _picks_table(t):
+    st.dataframe(pd.DataFrame({
+        "Matchup": t["matchup"], "Pick": t["pick"], "Price": t["price"].map(lambda v: f"{v:+d}"),
+        "Fair %": (100 * t["p_fair"]).round(1), "Blend %": (100 * t["p_blend"]).round(1),
+        "EV %": (100 * t["ev"]).round(1), "Why": t["status"]}), hide_index=True, width="stretch",
+        column_config={"EV %": st.column_config.NumberColumn(format="%+.1f"),
+                       "Why": st.column_config.TextColumn(width="large")})
 
-        def show(t):
-            st.dataframe(pd.DataFrame({
-                "Matchup": t["matchup"], "Pick": t["pick"], "Price": t["price"].map(lambda v: f"{v:+d}"),
-                "Fair %": (100 * t["p_fair"]).round(1), "Model %": (100 * t["p_model"]).round(1),
-                "Blend %": (100 * t["p_blend"]).round(1), "EV %": (100 * t["ev"]).round(1),
-                "Status": t["status"]}), hide_index=True, width="stretch")
 
-        if cand.empty:
-            st.info("No DraftKings prices on this slate, so nothing can be screened.")
-            return
+with tab_picks:
+    if cand.empty:
+        st.info("No DraftKings prices on this slate, so nothing can be screened.")
+    else:
         if len(picks):
-            show(picks)
+            st.markdown(f"**{len(picks)} side{'s' if len(picks) > 1 else ''} clear the screen**, best EV first.")
+            _picks_table(picks)
         else:
-            st.info("**No bet clears the bar on this slate.** That is the normal result: the model has not shown "
-                    "an edge over the market, so its probability is blended in at a small weight and rarely "
-                    "outweighs the bookmaker's margin. The five closest sides are below.")
-        with st.expander("Closest to qualifying (best side per game)", expanded=picks.empty):
-            show(P.closest(cand, 5))
+            need = P.required_model_gap(w_model)
+            st.markdown(
+                f"**No bet clears the screen on this slate. That is the normal result.** The model has not shown an "
+                f"edge, so it gets only {w_model:.0%} weight. At that weight it would need to beat a −110 line by "
+                f"about **{100 * need:.0f} points** to reach {100 * P.MIN_EV:.0f}% EV, far beyond the "
+                f"{100 * FLAG_GAP:.0f}-point news filter. Closest sides:")
+            _picks_table(P.closest(cand, 5))
+
         facts = f"Slate: today's games on {day}.\n" + P.summary_facts(cand, picks, w_model, w_tot)
         hist = card.get("pick_rule", [])
         if hist:
@@ -248,164 +344,131 @@ def render_picks(df: pd.DataFrame) -> None:
                 facts += (" Without the news filter: " + "; ".join(
                     f"{h['season']} {h['market'].lower()} {h['bets']} bets, ROI {100 * h['roi']:+.0f}% "
                     f"(SE {100 * h['roi_se']:.0f}%)" for h in off) + ".")
-        b1, b2 = st.columns([1, 4], vertical_alignment="center")
-        ask = b1.button("🚜 Explain with Zamboni", help="Local LLM (Ollama) explains the screen. It never picks bets; "
-                                                     "replies citing numbers not in the facts are dropped.")
+        b1, b2 = st.columns([1, 3], vertical_alignment="center")
+        ask = b1.button("Explain with Zamboni", icon="🚜", width="stretch",
+                        help="The local LLM (Ollama) explains the screen. It never picks bets, and replies citing "
+                             "numbers that aren't in the facts are dropped.")
         key = f"mp_llm_{day}_{hash(facts)}"
         if ask:
             with st.spinner("Zamboni is reading the screen..."):
                 st.session_state[key] = zamboni_explain(facts, len(picks))
         if key in st.session_state:
             text, status = st.session_state[key]
+            b2.caption(status)
             if text:
                 st.markdown(f"> {text}")
             else:
                 st.markdown("\n".join(f"- {line}" for line in facts.splitlines()))
-            b2.caption(status)
         else:
-            b2.caption("Picks come from fixed rules; the LLM only explains them.")
-        with st.expander("Rules and track record"):
+            b2.caption("Picks come from fixed rules. The LLM only explains them.")
+        with st.expander("Screen rules and track record"):
             st.markdown(
-                f"- Probability = **blend** (market with {w_model:.0%} model weight on moneylines, {w_tot:.0%} on "
-                "totals, fitted by the backtest). A 0% totals weight means the totals model adds nothing beyond "
-                "the line, so totals cannot qualify.\n"
-                f"- EV ≥ {100 * P.MIN_EV:.0f}% at the DraftKings price; raw model within {100 * FLAG_GAP:.0f} pts "
-                "of the market; both goalies from ESPN (not projected); game not final; best side per game; top 5.")
+                f"- **Probability:** the blend: market with {w_model:.0%} model weight on moneylines and "
+                f"{w_tot:.0%} on totals, both fitted by the backtest. A 0% weight means that model adds nothing "
+                "beyond the line.\n"
+                f"- **Qualifies when:** EV ≥ {100 * P.MIN_EV:.0f}% at the DraftKings price, the raw model is within "
+                f"{100 * FLAG_GAP:.0f} pts of the market, both goalies come from ESPN, and the game isn't final. "
+                "Best side per game, top 5.")
             if hist:
                 st.dataframe(pd.DataFrame(hist).assign(roi=lambda d: (100 * d["roi"]).round(1),
                                                        roi_se=lambda d: (100 * d["roi_se"]).round(1))
-                             .rename(columns={"roi": "ROI %", "roi_se": "ROI SE %"}).round(2),
+                             .rename(columns={"season": "Season", "market": "Market", "news_filter": "News filter",
+                                              "w_model": "Model weight", "games": "Games", "bets": "Bets",
+                                              "bets_per_100_games": "Bets / 100 games", "roi": "ROI %",
+                                              "roi_se": "ROI SE %"}).round(2),
                              hide_index=True, width="stretch")
                 st.caption("Replayed walk-forward: each season uses blend weights fitted on earlier seasons only.")
 
-
-EDGE_COLS = ["Model − market", "Over: model − market"]
-
-
-def _edge_color(v):
-    """Green when the model rates the home team / the over higher than the market, red when lower.
-    Shading grows with the gap; gaps under 1 point are left plain (noise)."""
-    if v is None or pd.isna(v) or abs(v) < 1:
-        return ""
-    alpha = 0.15 + 0.5 * min(abs(v), 10) / 10
-    rgb = "34, 197, 94" if v > 0 else "239, 68, 68"
-    return f"background-color: rgba({rgb}, {alpha:.2f})"
-
-
-table = pd.DataFrame(rows)
-styled = (table.style
-          .map(_edge_color, subset=EDGE_COLS)
-          .format({"Home win % (blend)": "{:.1f}", "Market home %": "{:.1f}", "Model home %": "{:.1f}",
-                   "Model − market": "{:+.1f}", "Over: model − market": "{:+.1f}", "O/U line": "{:.1f}",
-                   "Model total": "{:.2f}"}, na_rep=""))
-render_picks(df)
-
-st.subheader("Slate")
-cc = st.column_config
-st.dataframe(
-    styled, hide_index=True, width="stretch",
-    height=35 * (len(table) + 1) + 3,  # every game visible, no inner scrollbar
-    column_order=None if view == "All" else VIEWS[view],
-    column_config={
-        "Start (ET)": cc.TextColumn(width="small"),
-        "Matchup": cc.TextColumn(pinned=True, width="small"),
-        "Home win % (blend)": cc.NumberColumn(help="Market price nudged by the model; the number to use"),
-        "Model − market": cc.NumberColumn(help="Raw model minus de-vigged market, home win, in points"),
-        "Over: model − market": cc.NumberColumn(help="Model P(over) minus market P(over) at the posted line"),
-        "Check": cc.TextColumn(help="8+ point gaps usually mean missing news (injury, goalie, lineup)"),
-        "Home goalie": cc.TextColumn(width="medium"), "Away goalie": cc.TextColumn(width="medium"),
-    },
-)
-st.caption("🟩 model rates the home team (or the over) higher than the market · 🟥 lower (i.e. it favours the "
-           "away team / the under) · darker = bigger gap. Colour shows disagreement, not expected profit: "
-           "the backtest found no edge, and ⚠ gaps of 8+ points are usually missing news.")
-upd = df["odds_updated_utc"].dropna()
-st.caption(
-    f"{len(df)} games · trained on {int(df['n_train_games'].iloc[0]):,} completed games · "
-    f"market: DraftKings, de-vigged, {market_src}"
-    + (f" (updated {upd.iloc[0]})" if len(upd) else " (no line found)")
-    + f" · blend = market with {w_model:.0%} weight on the model (log-odds), fitted by the backtest · "
-    "goalies: Confirmed / Expected from ESPN, otherwise projected from recent usage"
-)
-
-stk = card.get("stacking", {})
-dis = {d["bucket"]: d for d in card.get("disagreement", [])}
-big = [dis[k] for k in ("model >=8 pts below", "model >=8 pts above") if k in dis]
-msg = ("**Use the blend or the market price, not the raw model.** "
-       + (f"In walk-forward backtests a stacking test finds {'an edge' if stk.get('edge') else 'no information beyond the market'} "
-          f"(held-out log loss {stk['logloss_stacked']:.3f} with the model vs {stk['logloss_market']:.3f} market only). "
-          if stk else "")
-       + ("When the model and market differ by 8+ points: "
-          + "; ".join(f"model {100 * b['model']:.0f}%, market {100 * b['market']:.0f}%, actual {100 * b['actual']:.0f}% "
-                      f"(n={b['n']})" for b in big) + ". "
-          if big else "")
-       + "A ⚠ gap usually means the model is missing news (injuries, goalie changes, lineup), not an edge. "
-       "Run late in the day so more starters are Confirmed and the line is closer to closing.")
-st.warning(msg)
-
-flagged = df[df["gap"].abs() >= FLAG_GAP]
-inj = load_injuries()
-with st.expander(f"Injury report{' for ⚠ games' if len(flagged) else ''} (ESPN)", expanded=bool(len(flagged))):
-    teams = sorted(set(flagged["home_team"]) | set(flagged["away_team"])) if len(flagged) else \
-        sorted(set(df["home_team"]) | set(df["away_team"]))
+# ── Injuries ──────────────────────────────────────────────────────────────────────────────────────
+with tab_inj:
+    flagged = df[df["flagged"]]
+    slate_teams = sorted(set(df["home_team"]) | set(df["away_team"]))
+    flag_teams = sorted(set(flagged["home_team"]) | set(flagged["away_team"]))
+    inj = load_injuries()
     if inj.empty:
-        st.write("Injury list unavailable.")
+        st.write("Injury list unavailable (ESPN).")
     else:
-        show = inj[inj["team"].isin(teams)][["team", "player", "position", "status", "injury", "return_date", "comment"]].copy()
+        teams = st.multiselect("Teams", slate_teams, default=flag_teams or None, key="mp_inj_teams",
+                               placeholder="All teams on the slate",
+                               help="Defaults to the teams in ⚠ games")
+        show = inj[inj["team"].isin(teams or slate_teams)][
+            ["team", "player", "position", "status", "injury", "return_date", "comment"]].copy()
         show["comment"] = show["comment"].fillna("").str.slice(0, 140)
         if show.empty:
             st.write("No listed injuries for these teams.")
         else:
-            st.dataframe(show.sort_values(["team", "status"]), hide_index=True, width="stretch")
-        st.caption("The model does not use injuries. Players already out for weeks are partly reflected in "
-                   "recent team form; new absences are not.")
+            st.dataframe(show.sort_values(["team", "status"]), hide_index=True, width="stretch",
+                         column_config={"team": "Team", "player": "Player", "position": "Pos",
+                                        "status": "Status", "injury": "Injury", "return_date": "Return",
+                                        "comment": st.column_config.TextColumn("Note", width="large")})
+    st.caption("Source: ESPN. The model doesn't use injuries. Long absences show up partly in recent team "
+               "form, new ones don't.")
 
-with st.expander("How good is the model? (walk-forward backtest)"):
+# ── Model quality ─────────────────────────────────────────────────────────────────────────────────
+with tab_quality:
+    stk = card.get("stacking", {})
+    dis = {d["bucket"]: d for d in card.get("disagreement", [])}
+    big = [dis[k] for k in ("model >=8 pts below", "model >=8 pts above") if k in dis]
+    st.markdown(
+        "**Use the blend or the market price, not the raw model.** "
+        + (f"A stacking test finds {'an edge' if stk.get('edge') else 'no information beyond the market'} "
+           f"(held-out log loss {stk['logloss_stacked']:.3f} with the model, {stk['logloss_market']:.3f} with the "
+           "market alone). " if stk else "")
+        + ("When the model and market differ by 8+ points: "
+           + "; ".join(f"model {100 * b['model']:.0f}%, market {100 * b['market']:.0f}%, actual "
+                       f"{100 * b['actual']:.0f}% (n={b['n']})" for b in big) + ". " if big else "")
+        + "Run late in the day, when more starters are confirmed and the line is closer to closing.")
     if not card:
         st.write("Run `python scripts/backtest.py` from packages/nhl_model/nhl_model to generate model_card.json.")
     else:
+        q1, q2 = st.columns(2)
         mg = card.get("market_games", {})
         cov = {str(c["season"]): c for c in card.get("coverage", [])}
-        if mg:
-            st.markdown("**Moneyline log loss on games with a pre-game line** (lower is better)")
-            st.dataframe(pd.DataFrame([{
-                "Season": f"{s}-{str(int(s) + 1)[2:]}", "Games": v["n"],
-                "Coverage": f"{v['n'] / cov[s]['games']:.0%}" if s in cov and cov[s]["games"] else "",
-                "Model": round(v["model_logloss"], 4), "Market": round(v["market_logloss"], 4)}
-                for s, v in mg.items()]), hide_index=True)
-            st.caption("Seasons with low coverage (many games had only in-game odds) are not reliable comparisons.")
-        if dis:
-            st.markdown("**When the model disagrees with the market**")
-            st.dataframe(pd.DataFrame(card["disagreement"]).round(3), hide_index=True)
-        tv = card.get("totals_vs_market", [])
-        if tv:
-            st.markdown("**Totals: P(over) at the market's O/U line** (log loss; 0.693 = coin flip)")
-            st.dataframe(pd.DataFrame(tv)[["season", "n", "model_logloss", "market_logloss", "over_rate"]].round(4),
-                         hide_index=True)
-            st.caption("The totals model is worse than the market's line: treat 'Model total' as context only.")
-        st.caption(f"model_card.json generated {card.get('generated_utc', '?')}")
-
-with st.expander("Closing-line value (is the model early or just noisy?)"):
-    if not os.path.exists(LOG):
-        st.write("No prediction log yet. Every run appends to outputs/prediction_log.csv.")
-    else:
-        try:
-            if os.path.join(PKG, "scripts") not in sys.path:
-                sys.path.insert(0, os.path.join(PKG, "scripts"))
-            clv = importlib.import_module("clv_report")
-            d = clv.build(LOG)
-            c = d.dropna(subset=["market_home", "close_home"])
-            picks = c[(c["pred_home_win_prob"] - c["market_home"]).abs() >= 0.04]
-            if picks.empty:
-                st.write(f"{len(d)} logged games; none with a later closing line and a 4+ point gap yet.")
+        with q1:
+            if mg:
+                st.markdown("**Moneyline log loss on games with a pre-game line** (lower is better)")
+                st.dataframe(pd.DataFrame([{
+                    "Season": f"{s}-{str(int(s) + 1)[2:]}", "Games": v["n"],
+                    "Coverage": f"{v['n'] / cov[s]['games']:.0%}" if s in cov and cov[s]["games"] else "",
+                    "Model": round(v["model_logloss"], 4), "Market": round(v["market_logloss"], 4)}
+                    for s, v in mg.items()]), hide_index=True, width="stretch")
+                st.caption("Low-coverage seasons aren't reliable comparisons.")
+            tv = card.get("totals_vs_market", [])
+            if tv:
+                st.markdown("**Totals: P(over) at the posted line** (log loss; 0.693 = coin flip)")
+                st.dataframe(pd.DataFrame(tv)[["season", "n", "model_logloss", "market_logloss", "over_rate"]]
+                             .round(4).rename(columns={"season": "Season", "n": "Games", "model_logloss": "Model",
+                                                       "market_logloss": "Market", "over_rate": "Over rate"}),
+                             hide_index=True, width="stretch")
+        with q2:
+            if dis:
+                st.markdown("**When the model disagrees with the market**")
+                st.dataframe(pd.DataFrame(card["disagreement"]).round(3)
+                             .rename(columns={"bucket": "Gap", "n": "Games", "model": "Model", "market": "Market",
+                                              "actual": "Actual", "closer": "Closer"}),
+                             hide_index=True, width="stretch")
+            st.markdown("**Closing-line value**")
+            if not os.path.exists(LOG):
+                st.write("No prediction log yet. Every run appends to outputs/prediction_log.csv.")
             else:
-                side = np.sign(picks["pred_home_win_prob"] - picks["market_home"])
-                v = side * (picks["close_home"] - picks["market_home"])
-                se = v.std(ddof=1) / np.sqrt(len(v)) if len(v) > 1 else float("nan")
-                st.metric("Mean CLV on the model's side (pts)", f"{100 * v.mean():+.2f}",
-                          help="Average move of the closing line toward the model, for games where the model "
-                               "and market differed by 4+ points when the prediction ran.")
-                st.caption(f"n={len(v)} games, SE {100 * se:.2f} pts. Consistently above 0 by 2+ SE over a few "
-                           "hundred games would be real evidence of edge. Full report: scripts/clv_report.py")
-        except Exception as exc:
-            st.write(f"Could not build the CLV report: {exc}")
+                try:
+                    if os.path.join(PKG, "scripts") not in sys.path:
+                        sys.path.insert(0, os.path.join(PKG, "scripts"))
+                    clv = importlib.import_module("clv_report")
+                    d = clv.build(LOG)
+                    c = d.dropna(subset=["market_home", "close_home"])
+                    gaps = c[(c["pred_home_win_prob"] - c["market_home"]).abs() >= 0.04]
+                    if gaps.empty:
+                        st.caption(f"{len(d)} logged games; none yet with a later closing line and a 4+ pt gap.")
+                    else:
+                        side = np.sign(gaps["pred_home_win_prob"] - gaps["market_home"])
+                        v = side * (gaps["close_home"] - gaps["market_home"])
+                        se = v.std(ddof=1) / np.sqrt(len(v)) if len(v) > 1 else float("nan")
+                        st.metric("Mean CLV on the model's side (pts)", f"{100 * v.mean():+.2f}", border=True,
+                                  help="Average move of the closing line toward the model, in games where the "
+                                       "model and market differed by 4+ pts when the prediction ran.")
+                        st.caption(f"n={len(v)}, SE {100 * se:.2f} pts. Real evidence of an edge would be 2+ SE "
+                                   "above 0 over a few hundred games.")
+                except Exception as exc:
+                    st.write(f"Could not build the CLV report: {exc}")
+        st.caption(f"model_card.json generated {card.get('generated_utc', '?')}")
