@@ -17,6 +17,7 @@ import time
 import datetime
 import json 
 from config import get_betting_dir
+from odds_parse import COLUMNS, game_rows
 
 BETTING_DIR = get_betting_dir()
 
@@ -41,80 +42,13 @@ for iter_country in ['US', 'CA']:
     data = r.json()
 
     # %% Process data
-    main_df = pd.json_normalize(data['games'])
+    # One row per (game, market). odds_parse keeps the line (O6.5, -1.5) and separates the 3-way draw price.
+    rows = [row for g in data.get('games', [])
+            for row in game_rows(g, last_updated=data.get('lastUpdatedUTC'),
+                                 partner=(data.get('bettingPartner') or {}).get('name'))]
 
-    # Run if the data is not empty (main_df is not empty)
-    if not main_df.empty:
-        # Normalize the nested 'odds' for homeTeam
-        home_odds_df = pd.json_normalize(
-            data['games'], record_path=['homeTeam', 'odds'], 
-            meta=[
-                'gameId', 'gameType', 'startTimeUTC', 
-                ['homeTeam', 'id'], ['homeTeam', 'name', 'default'], 
-                ['homeTeam', 'abbrev'], ['homeTeam', 'logo']
-            ],
-            meta_prefix='homeTeam_', record_prefix='home_odds_'
-        )
-        # Keep specific columns
-        home_odds_df = home_odds_df[["homeTeam_gameId", "home_odds_description", "home_odds_value"]]
-        home_odds_df.rename(columns=
-            {
-                "home_odds_description":"odds_description"
-            }, inplace=True
-        )
-
-        # Normalize the nested 'odds' for awayTeam
-        away_odds_df = pd.json_normalize(
-            data['games'], record_path=['awayTeam', 'odds'], 
-            meta=[
-                'gameId', 'gameType', 'startTimeUTC', 
-                ['awayTeam', 'id'], ['awayTeam', 'name', 'default'], 
-                ['awayTeam', 'abbrev'], ['awayTeam', 'logo']
-            ],
-            meta_prefix='awayTeam_', record_prefix='away_odds_'
-        )
-        away_odds_df = away_odds_df[["awayTeam_gameId", "away_odds_description", "away_odds_value"]]
-        away_odds_df.rename(columns=
-            {
-                "awayTeam_gameId":"gameId",
-                "away_odds_description":"odds_description"
-            }, inplace=True
-        )
-
-        # Merge the home and away odds into the main dataframe
-        final_df = pd.merge(
-            main_df, home_odds_df, 
-            left_on='gameId', right_on='homeTeam_gameId', 
-            suffixes=('', '_home')
-            ).merge(
-                away_odds_df, 
-                on = ['gameId', 'odds_description'], 
-                suffixes=('', '_away')
-            )
-
-        # Drop duplicate columns
-        final_df = final_df.loc[:,~final_df.columns.duplicated()]
-
-        # Append additional information
-        final_df["currentOddsDate"] = data["currentOddsDate"]
-        final_df["currentOddsDate"] = data["currentOddsDate"]
-        final_df["lastUpdatedUTC"] = data["lastUpdatedUTC"]
-        final_df["bettingPartner"] = data["bettingPartner"]["name"]
-
-        # Finalize data selection
-        final_df = final_df[[
-            'gameType', 'gameId', 
-            'homeTeam.id', 'homeTeam.abbrev', 
-            'awayTeam.id', 'awayTeam.abbrev',
-            'odds_description',	
-            'home_odds_value', 'away_odds_value',
-            'bettingPartner',
-            'startTimeUTC', 'lastUpdatedUTC'
-        ]]
-
-        # Save data
-        # lower-case column name gameId to gameid
-        final_df.rename(columns={'gameId':'gameid'}, inplace=True)
+    if rows:
+        final_df = pd.DataFrame(rows, columns=COLUMNS)
 
         try:
             # Load existing real-time tracking file
@@ -145,6 +79,7 @@ for iter_country in ['US', 'CA']:
         for iter_game in data['games']:
             # Timestamp each raw snapshot so pre-game vs in-game prices can be told apart later
             iter_game['lastUpdatedUTC'] = data.get('lastUpdatedUTC')
+            iter_game['bettingPartner'] = (data.get('bettingPartner') or {}).get('name')
             exist_json.append(iter_game)
 
         # Save the data

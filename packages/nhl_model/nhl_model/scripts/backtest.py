@@ -2,102 +2,119 @@
 
 Each test season is predicted by a model trained only on earlier seasons. Reports log loss /
 Brier / accuracy for: constant home rate, raw Elo, the moneyline model, and the de-vigged
-DraftKings line (where odds exist), plus real-price betting ROI and totals/spread error.
+DraftKings line (pre-game prices only), plus:
+  * what happens when the model and the market disagree (who is closer to the result)
+  * a stacking test: does the model add anything the market lacks?
+  * the market/model blend weight the predictions page uses
+  * totals: model P(over) at the market's O/U line vs the market's own P(over)
+  * real-price betting ROI (for reference; within noise so far)
+
+Writes model_card.json next to this package (read by the Streamlit predictions page), so the page
+never quotes stale numbers.
 
 Usage (from packages/nhl_model/nhl_model):
   python scripts/backtest.py                # test seasons 2023-2026, trained from 2013
-  python scripts/backtest.py --seasons 2024
+  python scripts/backtest.py --seasons 2024 --no-card
 """
 import argparse
+import json
 import sys
 import warnings
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from src.evaluate import american_to_decimal, calibration_table, devig_two_way, score, simulate_bets  # noqa: E402
-from src.features import FEATURES, build_features  # noqa: E402
+from src.data import load_box_games  # noqa: E402
+from src.evaluate import calibration_table, score, simulate_bets  # noqa: E402
+from src.features import FEATURES, TOTALS_EXTRA, build_features  # noqa: E402
 from src.game_stats import STAT_FEATURES, XG_FEATURES, add_shot_goalie_features, load_player_box, load_team_xg  # noqa: E402
-from src.models import MoneylineModel, RegModel, TotalsModel  # noqa: E402
+from src.market import load_market as _load_market  # noqa: E402
+from src.models import MoneylineModel, OverModel, RegModel, TotalsModel  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[4]
 BOX = REPO / "latest" / "box"
+CARD = Path(__file__).resolve().parents[1] / "model_card.json"
+GAP_BINS = [-1, -0.08, -0.04, 0.04, 0.08, 1]
 warnings.filterwarnings("ignore", category=UserWarning)
 
 
 def load_games(first=2013, last=2026) -> pd.DataFrame:
-    frames = []
-    for y in range(first, last + 1):
-        f = BOX / f"{y}_box.csv"
-        if not f.exists():
-            continue
-        b = pd.read_csv(f)
-        frames.append(pd.DataFrame({
-            "game_pk": b["gameid"], "season": y, "game_type": b["gameid"] // 10000 % 100,
-            "game_date": pd.to_datetime(b["time_start"], utc=True),
-            "home_team": b["tricode_for"], "away_team": b["tricode_against"],
-            "home_score": b["metric_score_for"], "away_score": b["metric_score_against"],
-        }))
-    return pd.concat(frames, ignore_index=True)
+    return load_box_games(BOX, first, last)
 
 
 def load_market() -> pd.DataFrame:
-    """Two-way moneyline from the NHL partner odds feed (DraftKings)."""
-    frames = []
-    files = sorted(BOX.glob("*_odds.csv")) + sorted(BOX.glob("*_odds_US.csv"))  # US = DraftKings
-    for f in files:
-        o = pd.read_csv(f).rename(columns={"gameId": "game_pk", "gameid": "game_pk"})
-        o = o[o["odds_description"] == "MONEY_LINE_2_WAY"]
-        # The feed is scraped on a schedule, so some rows are in-game prices (56% of 2026-27 rows when
-        # checked). Those "know" the score and would make the market look unbeatable. Keep pre-game only.
-        if {"lastUpdatedUTC", "startTimeUTC"} <= set(o.columns):
-            upd = pd.to_datetime(o["lastUpdatedUTC"], utc=True, errors="coerce")
-            o = o[upd <= pd.to_datetime(o["startTimeUTC"], utc=True, errors="coerce")]
-        frames.append(o[["game_pk", "home_odds_value", "away_odds_value"]])
-    o = pd.concat(frames).drop_duplicates("game_pk", keep="last")
-    o["dec_home"] = american_to_decimal(o["home_odds_value"])
-    o["dec_away"] = american_to_decimal(o["away_odds_value"])
-    o["p_market"], o["overround"] = devig_two_way(o["dec_home"], o["dec_away"])
-    return o
+    """Pre-game DraftKings market per game (moneyline, O/U line, puck line). See src/market.py."""
+    return _load_market(BOX, "US")
 
 
-def market_information_test(m: pd.DataFrame) -> str:
+def _logit(p):
+    p = np.clip(np.asarray(p, float), 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p))
+
+
+def blend(p_market, p_model, w):
+    """Logit-space blend: w = weight on the model (0 = market only)."""
+    return 1 / (1 + np.exp(-((1 - w) * _logit(p_market) + w * _logit(p_model))))
+
+
+def market_information_test(m: pd.DataFrame) -> dict:
     """Fit logit(P) = a*logit(market) + b*logit(model) on the first half (by date), score the second.
     If the model has information the market lacks, b > 0 AND the stacked log loss beats the market."""
     from sklearn.linear_model import LogisticRegression
 
     m = m.sort_values("game_date")
-    lg = lambda p: np.log(np.clip(p, 1e-6, 1 - 1e-6) / (1 - np.clip(p, 1e-6, 1 - 1e-6)))
-    Z = np.c_[lg(m["p_market"]), lg(m["pred_home_win_prob"])]
+    Z = np.c_[_logit(m["p_market"]), _logit(m["pred_home_win_prob"])]
     y = m["home_win"].to_numpy()
     h = len(m) // 2
     st = LogisticRegression(C=1e6).fit(Z[:h], y[:h])
     ll_stack = score(y[h:], st.predict_proba(Z[h:])[:, 1])["logloss"]
     ll_mkt = score(y[h:], m["p_market"].to_numpy()[h:])["logloss"]
-    verdict = "EDGE (model adds information)" if ll_stack < ll_mkt - 0.002 else "NO EDGE (market already has it)"
-    return (f"weights market={st.coef_[0][0]:.2f} model={st.coef_[0][1]:.2f}; held-out logloss "
-            f"stacked={ll_stack:.4f} vs market={ll_mkt:.4f} (n={len(m) - h}) -> {verdict}")
+    edge = ll_stack < ll_mkt - 0.002
+    return {"w_market": float(st.coef_[0][0]), "w_model": float(st.coef_[0][1]), "n_holdout": int(len(m) - h),
+            "logloss_stacked": float(ll_stack), "logloss_market": float(ll_mkt), "edge": bool(edge),
+            "verdict": "EDGE (model adds information)" if edge else "NO EDGE (market already has it)"}
+
+
+def fit_blend_weight(m: pd.DataFrame) -> float:
+    """Model weight in the logit blend that minimises log loss on these games (grid 0..0.5)."""
+    grid = np.round(np.arange(0, 0.51, 0.05), 2)
+    lls = [score(m["home_win"], blend(m["p_market"], m["pred_home_win_prob"], w))["logloss"] for w in grid]
+    return float(grid[int(np.argmin(lls))])
+
+
+def disagreement_table(m: pd.DataFrame) -> pd.DataFrame:
+    m = m.assign(gap=m["pred_home_win_prob"] - m["p_market"])
+    m["bucket"] = pd.cut(m["gap"], GAP_BINS)
+    g = m.groupby("bucket", observed=True).agg(n=("gap", "size"), model=("pred_home_win_prob", "mean"),
+                                               market=("p_market", "mean"), actual=("home_win", "mean"))
+    g["closer"] = np.where((g["actual"] - g["model"]).abs() < (g["actual"] - g["market"]).abs(), "model", "market")
+    g.index = ["model >=8 pts below", "model 4-8 below", "within 4", "model 4-8 above", "model >=8 pts above"][:len(g)] \
+        if len(g) == 5 else g.index.astype(str)
+    return g
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--seasons", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
     ap.add_argument("--calibration", action="store_true")
+    ap.add_argument("--no-card", action="store_true", help="don't write model_card.json")
     args = ap.parse_args(argv)
 
     df = build_features(load_games())
     df = add_shot_goalie_features(df, load_player_box(BOX), team_xg=load_team_xg(BOX))
     full = FEATURES + STAT_FEATURES
     withxg = full + XG_FEATURES
+    totf = full + TOTALS_EXTRA
     df = df[df["home_score"].notna()].copy()
     df["home_win"] = (df["home_score"] > df["away_score"]).astype(int)
     df["total"] = df["home_score"] + df["away_score"]
     df["diff"] = df["home_score"] - df["away_score"]
     market = load_market()
 
-    rows, bets, regs, stack = [], [], [], []
+    rows, bets, regs, stack, totals, coverage = [], [], [], [], [], []
     for s in args.seasons:
         tr, te = df["season"] < s, df["season"] == s
         if not te.any():
@@ -115,36 +132,84 @@ def main(argv=None):
                  {"season": s, "model": "model: Elo+form", **score(y, t["p_base"])},
                  {"season": s, "model": "model: +shots+goalie", **score(y, t["pred_home_win_prob"])},
                  {"season": s, "model": "model: +shots+goalie+xG", **score(y, t["p_xg"])}]
+
+        tot = TotalsModel().fit(df.loc[tr, totf], df.loc[tr, "total"])
+        t["pred_total"] = tot.predict(t[totf])
+        over_model = OverModel().fit(df.loc[tr, totf], df.loc[tr, "total"])
         m = t.merge(market, on="game_pk")
-        if len(m):
-            rows += [{"season": s, "model": "MARKET (de-vigged)", **score(m["home_win"], m["p_market"])},
-                     {"season": s, "model": "full model, market games", **score(m["home_win"], m["pred_home_win_prob"])}]
-            stack.append(m)
+        mml = m.dropna(subset=["p_market"])
+        coverage.append({"season": s, "games": int(len(t)), "with_pregame_line": int(len(mml))})
+        if len(mml):
+            rows += [{"season": s, "model": "MARKET (de-vigged)", **score(mml["home_win"], mml["p_market"])},
+                     {"season": s, "model": "full model, market games", **score(mml["home_win"], mml["pred_home_win_prob"])}]
+            stack.append(mml)
             for edge in (0.02, 0.05):
-                bets.append({"season": s, "min_edge": edge, **simulate_bets(m, min_edge=edge)})
+                bets.append({"season": s, "min_edge": edge, **simulate_bets(mml, min_edge=edge)})
+        if "ou_line" in m:
+            mo = m.dropna(subset=["ou_line", "p_over_market"])
+            mo = mo[mo["ou_line"].between(4.5, 7.5)]  # pre-game NHL totals; guards against stray alt lines
+            if len(mo):
+                over = (mo["total"] > mo["ou_line"]).astype(int)
+                p_model = over_model.predict_over(mo[totf], mo["ou_line"].to_numpy())
+                totals.append({"season": s, "n": int(len(mo)), "over_rate": float(over.mean()),
+                               "model_logloss": score(over, p_model)["logloss"],
+                               "market_logloss": score(over, mo["p_over_market"])["logloss"],
+                               "model_mean_total": float(mo["pred_total"].mean()),
+                               "market_mean_line": float(mo["ou_line"].mean()),
+                               "actual_mean_total": float(mo["total"].mean())})
         if args.calibration:
             print(f"\nCalibration {s}\n", calibration_table(y, t["pred_home_win_prob"]).round(3))
 
-        for tgt, model in (("total", TotalsModel()), ("diff", RegModel())):
-            model.fit(df.loc[tr, full], df.loc[tr, tgt])
-            mse = float(((model.predict(t[full]) - t[tgt]) ** 2).mean())
+        for tgt, model, f in (("total", TotalsModel(), totf), ("diff", RegModel(), full)):
+            model.fit(df.loc[tr, f], df.loc[tr, tgt])
+            mse = float(((model.predict(t[f]) - t[tgt]) ** 2).mean())
             base = float(((df.loc[tr, tgt].mean() - t[tgt]) ** 2).mean())
             regs.append({"season": s, "target": tgt, "model_mse": mse, "constant_mse": base,
                          "skill": 1 - mse / base})
 
-    pd.set_option("display.width", 140)
+    pd.set_option("display.width", 160)
+    res = pd.DataFrame(rows)
     print("\n== Moneyline (lower logloss/brier is better) ==")
-    print(pd.DataFrame(rows).round(4).to_string(index=False))
+    print(res.round(4).to_string(index=False))
+    print("\n== Pre-game line coverage ==")
+    print(pd.DataFrame(coverage).to_string(index=False))
     if bets:
-        print("\n== Real-price flat betting where model EV > edge ==")
+        print("\n== Real-price flat betting where model EV > edge (noise unless hundreds of bets) ==")
         print(pd.DataFrame(bets).round(4).to_string(index=False))
     print("\n== Totals / goal differential (skill > 0 means better than predicting the mean) ==")
     print(pd.DataFrame(regs).round(4).to_string(index=False))
+    if totals:
+        print("\n== Totals vs the market's O/U line: P(over) log loss (lower is better) ==")
+        print(pd.DataFrame(totals).round(4).to_string(index=False))
+
+    card = {"generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "seasons": args.seasons}
     if stack:
         allm = pd.concat(stack)
+        info = market_information_test(allm)
         print("\n== Does the model add information beyond the market? (all market games) ==")
-        print("shots+goalie:   ", market_information_test(allm))
-        print("shots+goalie+xG:", market_information_test(allm.assign(pred_home_win_prob=allm["p_xg"])))
+        print("shots+goalie:   ", info["verdict"], {k: round(v, 4) for k, v in info.items() if isinstance(v, float)})
+        print("shots+goalie+xG:", market_information_test(allm.assign(pred_home_win_prob=allm["p_xg"]))["verdict"])
+        dis = disagreement_table(allm)
+        print("\n== When the model disagrees with the market, who is closer to the result? ==")
+        print(dis.round(3).to_string())
+        last = max(allm["season"])
+        fit_on = allm[allm["season"] < last] if (allm["season"] < last).any() else allm
+        w = fit_blend_weight(fit_on)
+        hold = allm[allm["season"] == last]
+        print(f"\nBlend weight on model (fit on seasons < {last}): {w}; {last} held-out log loss "
+              f"blend={score(hold['home_win'], blend(hold['p_market'], hold['pred_home_win_prob'], w))['logloss']:.4f} "
+              f"market={score(hold['home_win'], hold['p_market'])['logloss']:.4f}")
+        per_season = {}
+        for s in sorted(allm["season"].unique()):
+            a = allm[allm["season"] == s]
+            per_season[str(s)] = {"n": int(len(a)), "model_logloss": score(a["home_win"], a["pred_home_win_prob"])["logloss"],
+                                  "market_logloss": score(a["home_win"], a["p_market"])["logloss"]}
+        card.update({"market_games": per_season, "coverage": coverage, "stacking": info, "blend_weight_model": w,
+                     "disagreement": dis.reset_index(names="bucket").to_dict("records"),
+                     "totals_vs_market": totals, "betting": bets})
+    if not args.no_card:
+        CARD.write_text(json.dumps(card, indent=2, default=float))
+        print(f"\nWrote {CARD}")
 
 
 if __name__ == "__main__":

@@ -9,26 +9,88 @@ Previously: unplayed games had no features at all (every game got the same proba
 and the target filter was `game_date == midnight UTC`, so only games starting exactly at
 00:00 UTC were ever predicted.
 
+History: completed games come from latest/box (2013 onward, the same data the backtest uses); the
+NHL API schedule covers the recent window (--start-date, default 45 days before the target) and the
+unplayed games. Previously only API games since 2023-10-01 were used, so the live model differed
+from the backtested one.
+
+Market: the current DraftKings pre-game line is fetched from the NHL partner feed at run time and
+stored with the prediction (market_home, ou_line, ...), plus a market-anchored blend
+(pred_home_win_prob_blend) using the weight the backtest fitted (model_card.json). Every run is
+appended to outputs/prediction_log.csv so scripts/clv_report.py can score it against the closing line.
+
 Usage:
-  python scripts/predict_tomorrow.py --date 2025-12-15 --start-date 2023-10-01 --out outputs/pred.csv
+  python scripts/predict_tomorrow.py --date 2025-12-15 --out outputs/pred.csv
 """
 import argparse
+import json
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from src.data import fetch_schedule  # noqa: E402
-from src.features import FEATURES, build_features  # noqa: E402
+from src.data import combine_history, fetch_schedule, load_box_games  # noqa: E402
+from src.market import fetch_live_market  # noqa: E402
+from src.features import FEATURES, TOTALS_EXTRA, build_features  # noqa: E402
 from src.game_stats import STAT_FEATURES, add_shot_goalie_features, load_player_box  # noqa: E402
-from src.models import MoneylineModel, RegModel, TotalsModel  # noqa: E402
+from src.models import MoneylineModel, OverModel, RegModel, TotalsModel  # noqa: E402
 from src.starters import fetch_espn_probables, goalie_directory, resolve_starters  # noqa: E402
 
 LOCAL_TZ = "America/New_York"  # NHL schedules by Eastern date
 BOX_DIR = Path(__file__).resolve().parents[4] / "latest" / "box"
 MODEL_FEATURES = FEATURES + STAT_FEATURES
+TOTALS_FEATURES = MODEL_FEATURES + TOTALS_EXTRA
+OVER_LINES = (4.5, 5.5, 6.5, 7.5)
+CARD = Path(__file__).resolve().parents[1] / "model_card.json"
+LOG_COLS = ["run_utc", "game_pk", "game_date", "away_team", "home_team", "pred_home_win_prob",
+            "pred_home_win_prob_blend", "market_home", "dk_home", "dk_away", "odds_updated_utc",
+            "pred_total_goals", "ou_line", "p_over_model", "p_over_market",
+            "goalie_source_home", "goalie_source_away", "already_final"]
+
+
+def blend_weight() -> float:
+    """Weight on the model in the logit blend with the market, as fitted by backtest.py."""
+    try:
+        return float(json.loads(CARD.read_text())["blend_weight_model"])
+    except Exception:
+        return 0.1
+
+
+def add_market(slate: pd.DataFrame) -> pd.DataFrame:
+    """Attach the live pre-game line and the market-anchored blend. Never fails the run."""
+    try:
+        mk = fetch_live_market("US")
+    except Exception as exc:
+        print(f"WARNING: could not fetch live odds ({exc}); market columns left empty")
+        mk = pd.DataFrame(columns=["game_pk"])
+    mk = mk.rename(columns={"p_market": "market_home", "home_odds_value": "dk_home", "away_odds_value": "dk_away"})
+    keep = [c for c in ("game_pk", "market_home", "dk_home", "dk_away", "odds_updated_utc", "ou_line",
+                        "p_over_market", "over_odds", "under_odds", "puck_line_home") if c in mk]
+    slate = slate.merge(mk[keep], on="game_pk", how="left")
+    for c in ("market_home", "dk_home", "dk_away", "odds_updated_utc", "ou_line", "p_over_market"):
+        if c not in slate:
+            slate[c] = np.nan
+    w = blend_weight()
+    lg = lambda p: np.log(np.clip(p, 1e-6, 1 - 1e-6) / (1 - np.clip(p, 1e-6, 1 - 1e-6)))
+    b = 1 / (1 + np.exp(-((1 - w) * lg(slate["market_home"].astype(float)) + w * lg(slate["pred_home_win_prob"]))))
+    slate["pred_home_win_prob_blend"] = np.where(slate["market_home"].notna(), b, np.nan)
+    slate["blend_weight_model"] = w
+    by_line = {L: slate[f"p_over_{L}"] for L in OVER_LINES if f"p_over_{L}" in slate}
+    slate["p_over_model"] = [by_line[l].iloc[i] if l in by_line else np.nan
+                             for i, l in enumerate(slate["ou_line"].to_numpy())]
+    return slate
+
+
+def append_log(slate: pd.DataFrame, path) -> None:
+    """One row per game per run, so predictions can later be scored against the closing line."""
+    log = slate.assign(run_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    log = log.reindex(columns=LOG_COLS)
+    path = Path(path)
+    log.to_csv(path, mode="a", header=not path.exists(), index=False)
 
 
 def load_starters(path):
@@ -75,11 +137,15 @@ def predict_slate(df: pd.DataFrame, target_day: pd.Timestamp, players: pd.DataFr
 
     y_win = (train["home_score"] > train["away_score"]).astype(int)
     ml = MoneylineModel().fit(train[MODEL_FEATURES], y_win)
-    tot = TotalsModel().fit(train[MODEL_FEATURES], train["home_score"] + train["away_score"])
+    total = train["home_score"] + train["away_score"]
+    tot = TotalsModel().fit(train[TOTALS_FEATURES], total)
+    over = OverModel(OVER_LINES).fit(train[TOTALS_FEATURES], total)
     sp = RegModel().fit(train[MODEL_FEATURES], train["home_score"] - train["away_score"])
 
     slate["pred_home_win_prob"] = ml.predict_proba(slate[MODEL_FEATURES])[:, 1]
-    slate["pred_total_goals"] = tot.predict(slate[MODEL_FEATURES])
+    slate["pred_total_goals"] = tot.predict(slate[TOTALS_FEATURES])
+    for L in OVER_LINES:
+        slate[f"p_over_{L}"] = over.predict_over(slate[TOTALS_FEATURES], L)
     slate["pred_goal_diff"] = sp.predict(slate[MODEL_FEATURES])
     slate["already_final"] = played[is_target].to_numpy()
     slate["n_train_games"] = len(train)
@@ -89,7 +155,13 @@ def predict_slate(df: pd.DataFrame, target_day: pd.Timestamp, players: pd.DataFr
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--date", type=str, default=None, help="Target date YYYY-MM-DD (Eastern). Default: tomorrow")
-    parser.add_argument("--start-date", type=str, default="2023-10-01", help="Start of history to fetch")
+    parser.add_argument("--start-date", type=str, default=None,
+                        help="Start of the NHL API schedule window (default: 45 days before --date). "
+                             "Older games come from latest/box")
+    parser.add_argument("--history-from", type=int, default=2013, help="First season of latest/box history")
+    parser.add_argument("--no-market", action="store_true", help="skip the live odds fetch")
+    parser.add_argument("--log", type=str, default=str(Path(__file__).resolve().parents[4] / "outputs" / "prediction_log.csv"),
+                        help="append every prediction here ('' to disable)")
     parser.add_argument("--starters", type=str, default="auto",
                         help="'auto' (default): ESPN probable/confirmed starters; 'none': project from recent "
                              "usage; or a CSV game_pk,home_goalie_id,away_goalie_id (takes precedence over ESPN)")
@@ -100,11 +172,16 @@ def main(argv=None):
     target_day = pd.Timestamp(args.date) if args.date else today_local + pd.Timedelta(days=1)
     # +1 day: late Eastern games start after midnight UTC
     fetch_end = (target_day + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
-    print(f"Fetching schedule {args.start_date} -> {fetch_end} (predicting {target_day.date()})")
-    df = fetch_schedule(args.start_date, fetch_end)
-    if df is None or df.empty:
+    start = args.start_date or (target_day - pd.Timedelta(days=45)).strftime("%Y-%m-%d")
+    print(f"Fetching schedule {start} -> {fetch_end} (predicting {target_day.date()})")
+    api = fetch_schedule(start, fetch_end)
+    if api is None or api.empty:
         print("No games returned from schedule APIs.")
         sys.exit(1)
+    hist = load_box_games(BOX_DIR, first=args.history_from)
+    hist = hist[hist["game_date"] < pd.Timestamp(start, tz="UTC")]
+    df = combine_history(hist, api)
+    print(f"History: {len(hist):,} box-score games since {args.history_from} + {len(api):,} API games")
 
     players = load_player_box(BOX_DIR)
     starters, info = {}, pd.DataFrame()
@@ -122,10 +199,16 @@ def main(argv=None):
         slate[f"goalie_name_{side}"] = slate["game_pk"].map(src["goalie_name"]) if len(src) else None
         status = slate["game_pk"].map(src["status"]) if len(src) else pd.Series(None, index=slate.index)
         slate[f"goalie_source_{side}"] = status.where(slate[f"goalie_known_{side}"] == 1, "projected").fillna("manual")
+    if not args.no_market:
+        slate = add_market(slate)
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     slate.to_csv(args.out, index=False)
-    show = slate[["game_pk", "away_team", "home_team", "pred_home_win_prob", "pred_total_goals",
-                  "goalie_name_home", "goalie_source_home", "goalie_name_away", "goalie_source_away", "already_final"]]
+    if args.log:
+        append_log(slate, args.log)
+    show = slate[[c for c in ["game_pk", "away_team", "home_team", "pred_home_win_prob", "market_home",
+                              "pred_home_win_prob_blend", "pred_total_goals", "ou_line",
+                  "goalie_name_home", "goalie_source_home", "goalie_name_away", "goalie_source_away", "already_final"]
+                 if c in slate]]
     print(show.round(3).to_string(index=False))
     print(f"Wrote {args.out} ({len(slate)} games, trained on {slate['n_train_games'].iloc[0]})")
 

@@ -7,8 +7,8 @@ from typing import Optional
 from .apisports import fetch_schedule_from_api_sports
 from .nhl_api import fetch_schedule_nhle
 
-# ESPN scoreboard endpoint (no API key required). Fallback only: ESPN uses full team names
-# ("Boston Bruins") and its own event ids, so its rows don't line up with NHLe/latest/box data.
+# ESPN scoreboard endpoint (no API key required). Fallback only: ESPN uses its own event ids, so
+# its games can't be matched to box-score stats (shots, goalies); team codes are mapped to NHL tricodes.
 ESPN_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard"
 
 
@@ -106,10 +106,14 @@ def fetch_schedule_espn(start_date: str, end_date: str) -> pd.DataFrame:
                 away = next((c for c in competitors if c.get("homeAway") == "away"), None)
                 if not home or not away:
                     continue
-                home_team = home.get("team", {}).get("displayName")
-                away_team = away.get("team", {}).get("displayName")
-                home_score = home.get("score")
-                away_score = away.get("score")
+                # NHL tricodes (not display names) so ESPN rows line up with latest/box history
+                from .starters import ESPN_TO_NHL
+                ab = lambda c: ESPN_TO_NHL.get(c.get("team", {}).get("abbreviation"), c.get("team", {}).get("abbreviation"))
+                home_team, away_team = ab(home), ab(away)
+                done = comp.get("status", {}).get("type", {}).get("completed", False)
+                # ESPN reports 0-0 for games not yet played; only trust scores of completed games
+                home_score = home.get("score") if done else None
+                away_score = away.get("score") if done else None
                 game_pk = event.get("id")
                 game_date = event.get("date")
                 rows.append({
@@ -131,3 +135,40 @@ def fetch_schedule_espn(start_date: str, end_date: str) -> pd.DataFrame:
         cur = cur + pd.Timedelta(days=1)
 
     return pd.DataFrame(rows)
+
+
+def load_box_games(box_dir, first: int = 2013, last: int = 2100) -> pd.DataFrame:
+    """Completed games from the repo's latest/box/<season>_box.csv files (2013 onward)."""
+    from pathlib import Path
+
+    frames = []
+    for f in sorted(Path(box_dir).glob("*_box.csv")):
+        y = int(f.name[:4])
+        if not first <= y <= last:
+            continue
+        b = pd.read_csv(f)
+        frames.append(pd.DataFrame({
+            "game_pk": b["gameid"], "season": y, "game_type": b["gameid"] // 10000 % 100,
+            "game_date": pd.to_datetime(b["time_start"], utc=True),
+            "home_team": b["tricode_for"], "away_team": b["tricode_against"],
+            "home_score": b["metric_score_for"], "away_score": b["metric_score_against"],
+        }))
+    if not frames:
+        return pd.DataFrame(columns=["game_pk", "season", "game_type", "game_date", "home_team", "away_team",
+                                     "home_score", "away_score"])
+    return pd.concat(frames, ignore_index=True)
+
+
+def combine_history(box_games: pd.DataFrame, api_games: pd.DataFrame) -> pd.DataFrame:
+    """Box-score history plus the API schedule. The API wins where both have a game (fresher scores,
+    and it has the unplayed games). Season is recomputed for every row so the two sources agree."""
+    from .features import infer_season
+
+    api = api_games.copy()
+    api["game_date"] = pd.to_datetime(api["game_date"], utc=True)
+    hist = box_games[~box_games["game_pk"].isin(api["game_pk"])]
+    df = pd.concat([hist, api], ignore_index=True)
+    df["season"] = infer_season(df["game_date"])
+    if "game_type" in df:
+        df["game_type"] = df["game_type"].fillna(df["game_pk"].astype("int64") // 10000 % 100)
+    return df.drop_duplicates("game_pk", keep="last")

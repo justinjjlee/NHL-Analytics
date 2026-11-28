@@ -2,11 +2,13 @@ name: NHL API pull data for betting odds
 
 on:
   schedule:
-    # Runs daily at 20:00 UTC (3:00 PM CDT / 2:00 PM CST), before evening games start
-    # Only in hockey season months (January to June and September to December)
-    - cron: '0 20 * 1-6,9-12 *'
-    # Second pull just before the usual 7 PM ET puck drop, so the stored pre-game line is near closing
-    - cron: '30 23 * 1-6,9-12 *'
+    # The puller keeps the LATEST PRE-GAME snapshot per game, so the closer a pull is to puck drop,
+    # the closer the stored line is to the true closing line (needed for closing-line-value tracking).
+    # Puck drops run ~17:00-03:30 UTC; pull through the evening. Hockey months only.
+    # GitHub may delay scheduled runs by 5-30 min, which is why the slots are hourly.
+    - cron: '0 16,20 * 1-6,9-12 *'
+    - cron: '30 22,23 * 1-6,9-12 *'
+    - cron: '30 0,1,2 * 1-6,9-12 *'
   push:
     branches:
       - main

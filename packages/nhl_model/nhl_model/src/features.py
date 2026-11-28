@@ -27,6 +27,10 @@ FEATURES = [
 ]
 
 LEAGUE_MEAN_GOALS = 3.0
+LEAGUE_RATE_GAMES = 600  # ~half a season of league-wide games
+# Totals models also need the scoring environment: league scoring has drifted ~0.7 goals/game since
+# 2013, and a model fitted on all seasons otherwise predicts totals ~0.2 goals low (backtest 2025-26).
+TOTALS_EXTRA = ["league_goals_rate"]
 
 
 def infer_season(game_date: pd.Series) -> pd.Series:
@@ -146,9 +150,17 @@ def rolling_team_stats(df: pd.DataFrame, window: int = 5, halflife: float = 10.0
     return df
 
 
+def add_league_rates(df: pd.DataFrame, n: int = LEAGUE_RATE_GAMES) -> pd.DataFrame:
+    """league_goals_rate: mean total goals over the previous n played games league-wide (prior-only)."""
+    df = df.copy()
+    total = (df["home_score"] + df["away_score"]).where(_played(df))
+    df["league_goals_rate"] = total.shift().rolling(n, min_periods=100).mean().ffill().fillna(2 * LEAGUE_MEAN_GOALS)
+    return df
+
+
 def build_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Full pipeline: Elo + form. Safe to call on a mix of played and unplayed games."""
-    return rolling_team_stats(compute_elo(df))
+    """Full pipeline: Elo + form + league scoring rate. Safe on a mix of played and unplayed games."""
+    return add_league_rates(rolling_team_stats(compute_elo(df)))
 
 
 def add_goalie_features(df: pd.DataFrame, window: int = 5) -> pd.DataFrame:

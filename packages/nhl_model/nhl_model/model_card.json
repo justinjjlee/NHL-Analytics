@@ -1,0 +1,166 @@
+{
+  "generated_utc": "2026-11-28T19:50:36Z",
+  "seasons": [
+    2023,
+    2024,
+    2025,
+    2026
+  ],
+  "market_games": {
+    "2024": {
+      "n": 1256,
+      "model_logloss": 0.6577783953534779,
+      "market_logloss": 0.6551997027778662
+    },
+    "2025": {
+      "n": 1272,
+      "model_logloss": 0.6876767300717118,
+      "market_logloss": 0.6820312689636439
+    },
+    "2026": {
+      "n": 176,
+      "model_logloss": 0.6745795816672867,
+      "market_logloss": 0.6818725968621031
+    }
+  },
+  "coverage": [
+    {
+      "season": 2023,
+      "games": 1400,
+      "with_pregame_line": 0
+    },
+    {
+      "season": 2024,
+      "games": 1398,
+      "with_pregame_line": 1256
+    },
+    {
+      "season": 2025,
+      "games": 1394,
+      "with_pregame_line": 1272
+    },
+    {
+      "season": 2026,
+      "games": 414,
+      "with_pregame_line": 176
+    }
+  ],
+  "stacking": {
+    "w_market": 0.863317690716784,
+    "w_model": 0.24448106608522577,
+    "n_holdout": 1352,
+    "logloss_stacked": 0.6880718723221338,
+    "logloss_market": 0.6835426629096868,
+    "edge": false,
+    "verdict": "NO EDGE (market already has it)"
+  },
+  "blend_weight_model": 0.1,
+  "disagreement": [
+    {
+      "bucket": "model >=8 pts below",
+      "n": 110,
+      "model": 0.40713044315059804,
+      "market": 0.5189639951994633,
+      "actual": 0.5272727272727272,
+      "closer": "market"
+    },
+    {
+      "bucket": "model 4-8 below",
+      "n": 374,
+      "model": 0.46124967379684895,
+      "market": 0.5169333507447917,
+      "actual": 0.4946524064171123,
+      "closer": "market"
+    },
+    {
+      "bucket": "within 4",
+      "n": 1741,
+      "model": 0.5410030171554667,
+      "market": 0.5401647057980719,
+      "actual": 0.5410683515221137,
+      "closer": "model"
+    },
+    {
+      "bucket": "model 4-8 above",
+      "n": 383,
+      "model": 0.6011075189686601,
+      "market": 0.5446461577411122,
+      "actual": 0.5718015665796344,
+      "closer": "market"
+    },
+    {
+      "bucket": "model >=8 pts above",
+      "n": 96,
+      "model": 0.5962460923190483,
+      "market": 0.4888093614702935,
+      "actual": 0.5520833333333334,
+      "closer": "model"
+    }
+  ],
+  "totals_vs_market": [
+    {
+      "season": 2025,
+      "n": 1249,
+      "over_rate": 0.522017614091273,
+      "model_logloss": 0.6940096347845619,
+      "market_logloss": 0.6893547768542898,
+      "model_mean_total": 6.184017218167631,
+      "market_mean_line": 6.0604483586869495,
+      "actual_mean_total": 6.281825460368295
+    },
+    {
+      "season": 2026,
+      "n": 176,
+      "over_rate": 0.5113636363636364,
+      "model_logloss": 0.6972318241886908,
+      "market_logloss": 0.6854094808958506,
+      "model_mean_total": 6.264941619934822,
+      "market_mean_line": 6.261363636363637,
+      "actual_mean_total": 6.318181818181818
+    }
+  ],
+  "betting": [
+    {
+      "season": 2024,
+      "min_edge": 0.02,
+      "bets": 535,
+      "units": -1.5892352003760237,
+      "roi": -0.0029705330848149975
+    },
+    {
+      "season": 2024,
+      "min_edge": 0.05,
+      "bets": 346,
+      "units": -5.04087066032417,
+      "roi": -0.014568990347757717
+    },
+    {
+      "season": 2025,
+      "min_edge": 0.02,
+      "bets": 605,
+      "units": 9.705327332816683,
+      "roi": 0.016041863360027577
+    },
+    {
+      "season": 2025,
+      "min_edge": 0.05,
+      "bets": 370,
+      "units": 25.70874977133265,
+      "roi": 0.06948310749008824
+    },
+    {
+      "season": 2026,
+      "min_edge": 0.02,
+      "bets": 70,
+      "units": 11.47679761452458,
+      "roi": 0.16395425163606542
+    },
+    {
+      "season": 2026,
+      "min_edge": 0.05,
+      "bets": 40,
+      "units": 10.463677801243477,
+      "roi": 0.26159194503108696
+    }
+  ]
+}
