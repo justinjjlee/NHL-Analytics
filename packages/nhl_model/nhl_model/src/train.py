@@ -1,13 +1,10 @@
-﻿import argparse
+import argparse
 from datetime import date
 import pandas as pd
 from .data import fetch_schedule
-from .features import compute_elo, rolling_team_stats
-from .features import add_goalie_features
-from .models import MoneylineModel, RegModel, eval_moneyline, eval_reg
-from sklearn.model_selection import GridSearchCV
-from sklearn.linear_model import LogisticRegression
-from sklearn.ensemble import HistGradientBoostingRegressor
+from .features import FEATURES, build_features
+from .models import MoneylineModel, RegModel, TotalsModel, eval_moneyline, eval_reg
+from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 import os
 
 
@@ -15,7 +12,7 @@ def prepare_dataset(start_season: int, end_season: int):
     frames = []
     for y in range(start_season, end_season + 1):
         start = f"{y}-10-01"
-        end = f"{y+1}-04-30"
+        end = f"{y+1}-06-30"  # was 04-30: dropped late regular season + all playoffs
         print(f"Fetching {start} to {end}")
         df = fetch_schedule(start, end)
         frames.append(df)
@@ -28,27 +25,18 @@ def prepare_dataset(start_season: int, end_season: int):
 
 def build_and_train(args):
     df = prepare_dataset(args.start_season, args.end_season)
-    df = compute_elo(df)
-    df = rolling_team_stats(df)
+    df = build_features(df)
     if args.with_goalie:
-        print("Adding goalie features (this may hit the network on first run; results cached)")
-        df = add_goalie_features(df, window=args.goalie_window)
-
-    df = df.dropna(subset=["gf_roll_home", "gf_roll_away", "elo_diff"])
-
-    X = df[["elo_diff", "gf_roll_home", "ga_roll_home", "win_pct_roll_home",
-            "gf_roll_away", "ga_roll_away", "win_pct_roll_away", "rest_days_home", "rest_days_away",
-            "gf_season_avg_home", "ga_season_avg_home", "gf_season_avg_away", "ga_season_avg_away"]]
-    X = X.fillna(0)
+        print("NOTE: goalie features use the actual (post-game) starter and are not used by the model")
+    df = df[df["home_score"].notna() & df["away_score"].notna()]
+    X = df[FEATURES]
 
     y_money = df["home_win"]
     y_total = df["total_goals"]
     y_spread = df["goal_diff"]
 
-    df["game_date"] = pd.to_datetime(df["game_date"])
-    split_date = df["game_date"].max() - pd.DateOffset(months=6)
-
-    train_idx = df["game_date"] < split_date
+    # hold out the final season (walk-forward); see scripts/backtest.py for multi-season evaluation
+    train_idx = df["season"] < df["season"].max()
     test_idx = ~train_idx
 
     X_train, X_test = X[train_idx], X[test_idx]
@@ -60,7 +48,7 @@ def build_and_train(args):
     if args.tune:
         print("Tuning Moneyline model")
         param_grid = {"clf__C": [0.01, 0.1, 1.0, 10.0]}
-        g = GridSearchCV(ml.pipe, param_grid, cv=3, scoring="neg_log_loss", n_jobs=1)
+        g = GridSearchCV(ml.pipe, param_grid, cv=TimeSeriesSplit(4), scoring="neg_log_loss", n_jobs=1)
         g.fit(X_train, y_m_train)
         ml.pipe = g.best_estimator_
         print("Best params:", g.best_params_)
@@ -69,11 +57,11 @@ def build_and_train(args):
     m_eval = eval_moneyline(ml, X_test, y_m_test)
     print("Moneyline eval:", m_eval)
 
-    tot = RegModel()
+    tot = TotalsModel()
     if args.tune:
         print("Tuning Total Goals model")
-        param_grid = {"reg__max_iter": [100, 200], "reg__learning_rate": [0.05, 0.1]}
-        g = GridSearchCV(tot.pipe, param_grid, cv=3, scoring="neg_mean_squared_error", n_jobs=1)
+        param_grid = {"reg__alpha": [0.1, 1.0, 10.0]}
+        g = GridSearchCV(tot.pipe, param_grid, cv=TimeSeriesSplit(4), scoring="neg_mean_squared_error", n_jobs=1)
         g.fit(X_train, y_t_train)
         tot.pipe = g.best_estimator_
         print("Best params:", g.best_params_)
@@ -85,8 +73,8 @@ def build_and_train(args):
     sp = RegModel()
     if args.tune:
         print("Tuning Spread model")
-        param_grid = {"reg__max_iter": [100, 200], "reg__learning_rate": [0.05, 0.1]}
-        g = GridSearchCV(sp.pipe, param_grid, cv=3, scoring="neg_mean_squared_error", n_jobs=1)
+        param_grid = {"reg__alpha": [10.0, 100.0, 1000.0]}
+        g = GridSearchCV(sp.pipe, param_grid, cv=TimeSeriesSplit(4), scoring="neg_mean_squared_error", n_jobs=1)
         g.fit(X_train, y_s_train)
         sp.pipe = g.best_estimator_
         print("Best params:", g.best_params_)

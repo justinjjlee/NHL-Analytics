@@ -15,6 +15,26 @@ NHLE_BOXSCORE_URL = os.environ.get("NHLE_BOXSCORE_URL")
 NHLE_KEY = os.environ.get("NHLE_KEY")
 
 
+def _adapt_nhle_game(g: dict, gid) -> dict:
+    """Map an NHLe gameWeek game to the statsapi-like shape data.fetch_schedule expects.
+
+    Team key is the tri-code (e.g. "BOS"), matching latest/box/*.csv so models trained on
+    the repo's data and on the live API share team identities.
+    """
+    away, home = g.get("awayTeam") or {}, g.get("homeTeam") or {}
+    final = g.get("gameState") in ("FINAL", "OFF")
+    side = lambda t: {"team": {"id": t.get("id"), "name": t.get("abbrev")},
+                      "score": t.get("score") if final else None}
+    return {
+        "gamePk": gid,
+        "gameDate": g.get("startTimeUTC"),
+        "gameType": g.get("gameType"),
+        "periodEnding": (g.get("gameOutcome") or {}).get("lastPeriodType"),
+        "status": {"detailedState": g.get("gameState") or g.get("gameScheduleState")},
+        "teams": {"away": side(away), "home": side(home)},
+    }
+
+
 def fetch_schedule_nhle(start_date: str, end_date: str) -> dict:
     """Call NHLe schedule endpoint for a date range and return JSON dict or None."""
     try:
@@ -33,9 +53,11 @@ def fetch_schedule_nhle(start_date: str, end_date: str) -> dict:
             s = _dt.datetime.fromisoformat(start_date)
             e = _dt.datetime.fromisoformat(end_date)
             combined = {"dates": []}
+            seen = set()
             cur = s
             while cur <= e:
                 datestr = cur.strftime("%Y-%m-%d")
+                week_parsed = False
                 url = f"{BASE}/schedule/{datestr}"
                 if NHLE_KEY:
                     session.headers.update({"Authorization": f"Bearer {NHLE_KEY}"})
@@ -53,22 +75,21 @@ def fetch_schedule_nhle(start_date: str, end_date: str) -> dict:
                     body = resp.json()
                     # If this looks like the NHLe documented schedule (gameWeek -> games)
                     if isinstance(body, dict) and body.get("gameWeek"):
+                        # One call returns a whole week: keep only dates in range, each game once,
+                        # regular season + playoffs only (preseason/all-star skew ratings).
                         for gw in body.get("gameWeek", []):
                             date_key = gw.get("date") or datestr
+                            if not (start_date <= date_key <= end_date):
+                                continue
                             games = []
                             for g in gw.get("games", []):
-                                away = g.get("awayTeam") or g.get("awayTeam") or {}
-                                home = g.get("homeTeam") or g.get("homeTeam") or {}
-                                games.append({
-                                    "gamePk": g.get("id") or g.get("gameId") or g.get("gamePk"),
-                                    "gameDate": g.get("startTimeUTC"),
-                                    "status": {"detailedState": g.get("gameState") or g.get("gameScheduleState")},
-                                    "teams": {
-                                        "away": {"team": {"id": away.get("id"), "name": (away.get("commonName") or {}).get("default") if isinstance(away.get("commonName"), dict) else away.get("commonName")}, "score": None},
-                                        "home": {"team": {"id": home.get("id"), "name": (home.get("commonName") or {}).get("default") if isinstance(home.get("commonName"), dict) else home.get("commonName")}, "score": None},
-                                    }
-                                })
+                                gid = g.get("id") or g.get("gameId") or g.get("gamePk")
+                                if gid in seen or g.get("gameType") not in (2, 3):
+                                    continue
+                                seen.add(gid)
+                                games.append(_adapt_nhle_game(g, gid))
                             combined["dates"].append({"date": date_key, "games": games})
+                        week_parsed = True
                     # If it already looks like the NHL Stats API schedule, merge dates
                     elif isinstance(body, dict) and body.get("dates"):
                         combined["dates"].extend(body.get("dates"))
@@ -77,7 +98,7 @@ def fetch_schedule_nhle(start_date: str, end_date: str) -> dict:
                         combined["dates"].append({"date": datestr, "games": [body]})
                 except Exception:
                     logging.exception("Failed to decode JSON from NHLe schedule for %s", datestr)
-                cur = cur + _dt.timedelta(days=1)
+                cur = cur + _dt.timedelta(days=7 if week_parsed else 1)
             resp = None
             # return combined even if empty — callers will fall back if needed
             return combined

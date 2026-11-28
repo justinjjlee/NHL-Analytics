@@ -89,6 +89,16 @@ def main():
             if tomorrow_games is not None and len(tomorrow_games) > 0:
                 log.write(f"[{timestamp}] Tomorrow has {len(tomorrow_games)} games scheduled\n")
             
+            # Actually generate predictions (previously this job only counted games)
+            sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'packages/nhl_model/nhl_model/scripts'))
+            import predict_tomorrow
+            out = os.path.join(os.path.dirname(__file__), 'outputs', f'predictions_{today}.csv')
+            try:
+                predict_tomorrow.main(["--date", today, "--out", out])
+                log.write(f"[{timestamp}] Predictions written to {out}\n")
+            except SystemExit as e:
+                log.write(f"[{timestamp}] predict_tomorrow exited with code {e.code}\n")
+
             log.write(f"[{timestamp}] ✅ Daily check completed successfully\n")
             
         except Exception as e:

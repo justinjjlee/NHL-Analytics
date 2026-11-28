@@ -16,7 +16,7 @@ def test_fetch_schedule_nhle_handles_401(monkeypatch):
             return DummyResp()
 
     # monkeypatch get_session to return DummySession
-    import src.http as httpmod
-    monkeypatch.setattr(httpmod, 'get_session', lambda *a, **k: DummySession())
+    # nhl_api did `from .http import get_session`, so patch the name where it is looked up
+    monkeypatch.setattr(nhl_api, 'get_session', lambda *a, **k: DummySession())
     res = nhl_api.fetch_schedule_nhle('2025-12-01', '2025-12-15')
     assert res is None

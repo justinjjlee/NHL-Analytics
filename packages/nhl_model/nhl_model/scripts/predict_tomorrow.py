@@ -1,124 +1,105 @@
-"""Predict tomorrow's NHL slate using the project pipeline.
+"""Predict an NHL slate (default: tomorrow) using the project pipeline.
 
-Fetches schedule from a configurable start date up to the given date (default: tomorrow),
-creates features, trains models on historical games (everything before target date),
-and writes a CSV with predictions for games on the target date.
+Fetches the schedule from --start-date through the target date, builds leak-free pre-game
+features for *every* game (unplayed games get features from the latest state without
+updating it), trains on completed games before the target day, and writes predictions for
+games whose local (US/Eastern) date is the target date.
+
+Previously: unplayed games had no features at all (every game got the same probability),
+and the target filter was `game_date == midnight UTC`, so only games starting exactly at
+00:00 UTC were ever predicted.
 
 Usage:
-  python scripts\predict_tomorrow.py --date 2025-12-15 --start-date 2019-10-01 --out outputs/pred_tom.csv
+  python scripts/predict_tomorrow.py --date 2025-12-15 --start-date 2023-10-01 --out outputs/pred.csv
 """
 import argparse
-from datetime import datetime, timedelta
 import os
 import sys
 from pathlib import Path
 
-# Add parent directory to path for imports
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-# ensure package import
-try:
-    from src.data import fetch_schedule
-    from src.features import compute_elo, rolling_team_stats, add_goalie_features
-    from src.models import MoneylineModel, RegModel
-except Exception as e:
-    print("Error importing package modules:", e)
-    raise
-
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.data import fetch_schedule  # noqa: E402
+from src.features import FEATURES, build_features  # noqa: E402
+from src.game_stats import STAT_FEATURES, add_shot_goalie_features, load_player_box  # noqa: E402
+from src.models import MoneylineModel, RegModel, TotalsModel  # noqa: E402
+
+LOCAL_TZ = "America/New_York"  # NHL schedules by Eastern date
+BOX_DIR = Path(__file__).resolve().parents[4] / "latest" / "box"
+MODEL_FEATURES = FEATURES + STAT_FEATURES
+
+
+def load_starters(path):
+    """CSV with game_pk,home_goalie_id,away_goalie_id for confirmed starters."""
+    if not path:
+        return None
+    s = pd.read_csv(path)
+    return {int(r.game_pk): (int(r.home_goalie_id), int(r.away_goalie_id)) for r in s.itertuples()}
+
+
+def predict_slate(df: pd.DataFrame, target_day: pd.Timestamp, players: pd.DataFrame = None, starters=None) -> pd.DataFrame:
+    """df: schedule rows (played and unplayed). Returns predictions for target_day's games."""
+    df = df.drop_duplicates("game_pk").copy()
+    df["game_date"] = pd.to_datetime(df["game_date"], utc=True)
+    df = build_features(df)
+    players = load_player_box(BOX_DIR) if players is None else players
+    df = add_shot_goalie_features(df, players, starters)
+
+    local_day = df["game_date"].dt.tz_convert(LOCAL_TZ).dt.normalize().dt.tz_localize(None)
+    is_target = local_day == target_day.normalize()
+    played = df["home_score"].notna() & df["away_score"].notna()
+    train = df[played & (local_day < target_day.normalize())]
+    slate = df[is_target].copy()
+    if slate.empty:
+        return slate
+    if len(train) < 200:
+        raise RuntimeError(f"Only {len(train)} completed games before {target_day.date()} - not enough to train")
+
+    y_win = (train["home_score"] > train["away_score"]).astype(int)
+    ml = MoneylineModel().fit(train[MODEL_FEATURES], y_win)
+    tot = TotalsModel().fit(train[MODEL_FEATURES], train["home_score"] + train["away_score"])
+    sp = RegModel().fit(train[MODEL_FEATURES], train["home_score"] - train["away_score"])
+
+    slate["pred_home_win_prob"] = ml.predict_proba(slate[MODEL_FEATURES])[:, 1]
+    slate["pred_total_goals"] = tot.predict(slate[MODEL_FEATURES])
+    slate["pred_goal_diff"] = sp.predict(slate[MODEL_FEATURES])
+    slate["already_final"] = played[is_target].to_numpy()
+    slate["n_train_games"] = len(train)
+    return slate
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--date", type=str, default=None, help="Target date for predictions (YYYY-MM-DD). Default: tomorrow")
-    parser.add_argument("--start-date", type=str, default="2019-10-01", help="Start date to fetch historical schedule")
-    parser.add_argument("--with-goalie", action="store_true", help="Attempt to add goalie features (may be placeholders)")
-    parser.add_argument("--out", type=str, default="outputs/predictions_tomorrow.csv", help="Output CSV path")
+    parser.add_argument("--date", type=str, default=None, help="Target date YYYY-MM-DD (Eastern). Default: tomorrow")
+    parser.add_argument("--start-date", type=str, default="2023-10-01", help="Start of history to fetch")
+    parser.add_argument("--starters", type=str, default=None,
+                        help="CSV game_pk,home_goalie_id,away_goalie_id of confirmed starters (else projected)")
+    parser.add_argument("--out", type=str, default="outputs/predictions_tomorrow.csv")
     args = parser.parse_args(argv)
 
-    target_date = pd.to_datetime(args.date) if args.date else (pd.Timestamp.utcnow().normalize() + pd.Timedelta(days=1))
-    # ensure timezone-aware comparisons: convert to UTC
-    if target_date.tzinfo is None:
-        target_date = target_date.tz_localize("UTC")
-    start_date = pd.to_datetime(args.start_date)
-    end_date = target_date
-
-    print(f"Fetching schedule from {start_date.date()} to {end_date.date()} (target predictions for {target_date.date()})")
-
-    try:
-        df = fetch_schedule(start_date.strftime("%Y-%m-%d"), end_date.strftime("%Y-%m-%d"))
-    except Exception as e:
-        print("Failed to fetch schedule from NHL API:", e)
-        print("Cannot continue without schedule data. If you want to generate synthetic or manual predictions, run the script with a local schedule file.")
-        sys.exit(2)
-
-    if df.empty:
-        print("No games returned from schedule API in the requested window.")
+    today_local = pd.Timestamp.now(tz=LOCAL_TZ).tz_localize(None).normalize()
+    target_day = pd.Timestamp(args.date) if args.date else today_local + pd.Timedelta(days=1)
+    # +1 day: late Eastern games start after midnight UTC
+    fetch_end = (target_day + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    print(f"Fetching schedule {args.start_date} -> {fetch_end} (predicting {target_day.date()})")
+    df = fetch_schedule(args.start_date, fetch_end)
+    if df is None or df.empty:
+        print("No games returned from schedule APIs.")
         sys.exit(1)
 
-    # Separate historical (completed) and future games early
-    df["game_date"] = pd.to_datetime(df["game_date"])
-    if df["game_date"].dt.tz is None:
-        df["game_date"] = df["game_date"].dt.tz_localize("UTC")
-    
-    # Historical games have scores; future games don't
-    df_historical = df[df["home_score"].notna() & df["away_score"].notna()].copy()
-    df_future = df[df["home_score"].isna() | df["away_score"].isna()].copy()
-    
-    # compute derived fields only on historical data
-    df_historical = compute_elo(df_historical)
-    df_historical = rolling_team_stats(df_historical)
-    if args.with_goalie:
-        print("Adding goalie features (may be placeholders)")
-        df_historical = add_goalie_features(df_historical)
-
-    # Combine back
-    df = pd.concat([df_historical, df_future], ignore_index=True)
-
-    # training data = everything strictly before target_date
-    train_df = df[df["game_date"] < target_date]
-    test_df = df[df["game_date"] == target_date]
-
-    if test_df.empty:
-        print(f"No games scheduled for {target_date.date()}. Nothing to predict.")
+    slate = predict_slate(df, target_day, starters=load_starters(args.starters))
+    if slate.empty:
+        print(f"No games scheduled for {target_day.date()}.")
         sys.exit(0)
 
-    features = ["elo_diff", "gf_roll_home", "ga_roll_home", "win_pct_roll_home",
-                "gf_roll_away", "ga_roll_away", "win_pct_roll_away", "rest_days_home", "rest_days_away",
-                "gf_season_avg_home", "ga_season_avg_home", "gf_season_avg_away", "ga_season_avg_away"]
-
-    # drop rows missing the core features in training
-    train_df = train_df.dropna(subset=["gf_roll_home", "gf_roll_away", "elo_diff"]) 
-
-    if train_df.empty:
-        print("Not enough historical data to train models (missing features). Aborting.")
-        sys.exit(3)
-
-    X_train = train_df[features].fillna(0)
-    y_money = (train_df["home_score"] > train_df["away_score"]).astype(int)
-    y_total = train_df["home_score"] + train_df["away_score"]
-    y_spread = train_df["home_score"] - train_df["away_score"]
-
-    # fit models
-    print("Training models on historical data (this may take a moment)")
-    ml = MoneylineModel(); ml.fit(X_train, y_money)
-    tot = RegModel(); tot.fit(X_train, y_total)
-    sp = RegModel(); sp.fit(X_train, y_spread)
-
-    # prepare test features for target date (fillna with zeros)
-    X_test = test_df[features].fillna(0)
-
-    test_df = test_df.copy()
-    if hasattr(ml, "predict_proba"):
-        test_df["pred_home_win_prob"] = ml.predict_proba(X_test)[:, 1]
-    else:
-        test_df["pred_home_win_prob"] = None
-    test_df["pred_total_goals"] = tot.predict(X_test)
-    test_df["pred_goal_diff"] = sp.predict(X_test)
-
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
-    test_df.to_csv(args.out, index=False)
-    print(f"Wrote {args.out} ({len(test_df)} games)")
+    slate.to_csv(args.out, index=False)
+    show = slate[["game_pk", "away_team", "home_team", "pred_home_win_prob", "pred_total_goals",
+                  "goalie_id_home", "goalie_id_away", "goalie_known_home", "already_final"]]
+    print(show.round(3).to_string(index=False))
+    print(f"Wrote {args.out} ({len(slate)} games, trained on {slate['n_train_games'].iloc[0]})")
+
 
 if __name__ == "__main__":
     main()

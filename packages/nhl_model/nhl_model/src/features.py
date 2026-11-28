@@ -1,106 +1,161 @@
-﻿import pandas as pd
+﻿"""Pre-game feature engineering.
+
+Every feature for a game is computed only from games that finished *before* it.
+Games without a final score (unplayed / future) still receive features built from
+the current state, but never update that state, so the same function serves both
+training and live prediction.
+
+Fixes vs. the previous version (see scripts/backtest.py for the evidence):
+  * season averages no longer include the game being predicted (target leakage)
+  * "season" stats reset each season instead of averaging over every season loaded
+  * Elo has home-ice advantage, margin-of-victory scaling and between-season
+    regression to the mean; unplayed games no longer distort ratings
+  * rest days are capped and a back-to-back flag is added (offseason gaps of
+    150+ days were being fed raw into a linear model)
+  * vectorized: ~1s instead of ~90s for 6k games
+"""
 import numpy as np
-from collections import defaultdict
+import pandas as pd
+
+# Features used by the moneyline model. Chosen by walk-forward backtest, not in-sample fit.
+FEATURES = [
+    "elo_diff",
+    "form_diff",
+    "gf_form_home", "ga_form_home", "gf_form_away", "ga_form_away",
+    "rest_days_home", "rest_days_away", "b2b_home", "b2b_away",
+    "playoff",
+]
+
+LEAGUE_MEAN_GOALS = 3.0
 
 
-def compute_elo(df: pd.DataFrame, k: float = 20.0, initial: float = 1500.0) -> pd.DataFrame:
-    # Ensure sorted by date
-    df = df.sort_values("game_date").copy()
-    elo = defaultdict(lambda: initial)
-    elo_h = []
-    elo_a = []
-    for _, row in df.iterrows():
-        h = row["home_team"]
-        a = row["away_team"]
-        eh = elo[h]
-        ea = elo[a]
-        elo_h.append(eh)
-        elo_a.append(ea)
-        # expected
-        exp_h = 1 / (1 + 10 ** ((ea - eh) / 400.0))
-        # result
-        res_h = 1.0 if row["home_score"] > row["away_score"] else (0.5 if row["home_score"] == row["away_score"] else 0.0)
-        elo[h] = eh + k * (res_h - exp_h)
-        elo[a] = ea + k * ((1.0 - res_h) - (1 - exp_h))
-    df["elo_home"] = elo_h
-    df["elo_away"] = elo_a
-    df["elo_diff"] = df["elo_home"] - df["elo_away"]
+def infer_season(game_date: pd.Series) -> pd.Series:
+    """NHL season label = calendar year the season starts in (Oct 2024 - Jun 2025 -> 2024)."""
+    d = pd.to_datetime(game_date)
+    return np.where(d.dt.month >= 8, d.dt.year, d.dt.year - 1)
+
+
+def _prep(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    df["game_date"] = pd.to_datetime(df["game_date"])
+    if "season" not in df:
+        df["season"] = infer_season(df["game_date"])
+    sort_cols = ["game_date"] + (["game_pk"] if "game_pk" in df else [])
+    return df.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
+
+
+def _played(df: pd.DataFrame) -> pd.Series:
+    return df["home_score"].notna() & df["away_score"].notna()
+
+
+def compute_elo(df: pd.DataFrame, k: float = 8.0, initial: float = 1500.0, hfa: float = 30.0,
+                season_regress: float = 0.25, mov: bool = True) -> pd.DataFrame:
+    """Add pre-game Elo ratings (elo_home, elo_away, elo_diff, elo_prob_home).
+
+    Defaults were tuned on 2022-23 only (2021-22 burn-in), then held fixed for 2024+ tests.
+    elo_diff includes home-ice advantage, so elo_prob_home is a usable baseline on its own.
+    """
+    df = _prep(df)
+    played = _played(df).to_numpy()
+    rating, last_season = {}, {}
+    eh = np.empty(len(df))
+    ea = np.empty(len(df))
+    for i, (h, a, s, hs, as_) in enumerate(zip(df["home_team"], df["away_team"], df["season"],
+                                               df["home_score"], df["away_score"])):
+        for t in (h, a):
+            if t not in rating:
+                rating[t] = initial
+            elif last_season[t] != s:
+                rating[t] = initial + (1 - season_regress) * (rating[t] - initial)
+            last_season[t] = s
+        rh, ra = rating[h], rating[a]
+        eh[i], ea[i] = rh, ra
+        if not played[i]:
+            continue
+        exp_h = 1.0 / (1.0 + 10 ** (-(rh + hfa - ra) / 400.0))
+        res_h = 1.0 if hs > as_ else 0.0
+        mult = 1.0
+        if mov:
+            # 538-style MOV multiplier with autocorrelation correction
+            winner_diff = (rh + hfa - ra) if res_h == 1.0 else (ra - rh - hfa)
+            mult = np.log(abs(hs - as_) + 1) * (2.2 / (winner_diff * 0.001 + 2.2))
+        delta = k * mult * (res_h - exp_h)
+        rating[h] = rh + delta
+        rating[a] = ra - delta
+    df["elo_home"] = eh
+    df["elo_away"] = ea
+    df["elo_diff"] = eh + hfa - ea
+    df["elo_prob_home"] = 1.0 / (1.0 + 10 ** (-df["elo_diff"] / 400.0))
     return df
 
 
-def rolling_team_stats(df: pd.DataFrame, window: int = 5) -> pd.DataFrame:
-    # compute per-team rolling gf/ga/win_pct over previous games
-    df = df.sort_values("game_date").copy()
+def _team_logs(df: pd.DataFrame) -> pd.DataFrame:
+    """Long format: one row per (game, team)."""
+    common = {"row": df.index, "game_date": df["game_date"], "season": df["season"]}
+    home = pd.DataFrame({**common, "team": df["home_team"], "gf": df["home_score"], "ga": df["away_score"], "is_home": True})
+    away = pd.DataFrame({**common, "team": df["away_team"], "gf": df["away_score"], "ga": df["home_score"], "is_home": False})
+    logs = pd.concat([home, away], ignore_index=True)
+    logs["win"] = np.where(logs["gf"].notna(), (logs["gf"] > logs["ga"]).astype(float), np.nan)
+    return logs.sort_values(["game_date", "row"], kind="mergesort")
 
-    # build team game logs
-    records = []
-    for _, r in df.iterrows():
-        records.append({"team": r["home_team"], "opponent": r["away_team"], "gf": r["home_score"], "ga": r["away_score"], "win": int(r["home_score"]>r["away_score"]), "game_date": r["game_date"], "shared_id": r["game_pk"], "is_home": True})
-        records.append({"team": r["away_team"], "opponent": r["home_team"], "gf": r["away_score"], "ga": r["home_score"], "win": int(r["away_score"]>r["home_score"]), "game_date": r["game_date"], "shared_id": r["game_pk"], "is_home": False})
-    logs = pd.DataFrame(records).sort_values(["team", "game_date"]) 
 
-    logs["gf_roll"] = logs.groupby("team")["gf"].transform(lambda s: s.shift().rolling(window, min_periods=1).mean())
-    logs["ga_roll"] = logs.groupby("team")["ga"].transform(lambda s: s.shift().rolling(window, min_periods=1).mean())
-    logs["win_pct_roll"] = logs.groupby("team")["win"].transform(lambda s: s.shift().rolling(window, min_periods=1).mean())
+def rolling_team_stats(df: pd.DataFrame, window: int = 5, halflife: float = 10.0,
+                       prior_games: float = 5.0) -> pd.DataFrame:
+    """Leak-free per-team form features, reset every season.
 
-    # season averages for now = cumulative season mean
-    logs["gf_season_avg"] = logs.groupby("team")["gf"].transform(lambda s: s.expanding().mean())
-    logs["ga_season_avg"] = logs.groupby("team")["ga"].transform(lambda s: s.expanding().mean())
+    Columns produced for both _home and _away:
+      gf_roll / ga_roll / win_pct_roll : mean over the previous `window` played games this season
+      gf_season_avg / ga_season_avg    : mean over all previous played games this season
+      gf_form / ga_form                : EWMA goal rates shrunk toward league mean early in season
+      rest_days (capped at 4), b2b (played the previous day)
+    plus form_diff and playoff.
+    """
+    df = _prep(df)
+    logs = _team_logs(df)
+    grp = logs.groupby(["team", "season"], sort=False)
 
-    # merge back to original df
-    def get_stat(row, col):
-        team = row["home_team"]
-        # find the last log entry for that team with same game_pk and is_home True
-        sel = logs[(logs["team"] == team) & (logs["shared_id"] == row["game_pk"]) & (logs["is_home"] == True)]
-        if sel.empty:
-            return np.nan
-        return sel.iloc[0][col]
+    def prior(col, fn):
+        # shift(1): only strictly earlier games contribute
+        return grp[col].transform(lambda s: fn(s.shift()))
 
-    df["gf_roll_home"] = df.apply(lambda r: get_stat(r, "gf_roll"), axis=1)
-    df["ga_roll_home"] = df.apply(lambda r: get_stat(r, "ga_roll"), axis=1)
-    df["win_pct_roll_home"] = df.apply(lambda r: get_stat(r, "win_pct_roll"), axis=1)
-    df["gf_season_avg_home"] = df.apply(lambda r: get_stat(r, "gf_season_avg"), axis=1)
-    df["ga_season_avg_home"] = df.apply(lambda r: get_stat(r, "ga_season_avg"), axis=1)
+    for c in ("gf", "ga", "win"):
+        logs[f"{c}_roll"] = prior(c, lambda s: s.rolling(window, min_periods=1).mean())
+    for c in ("gf", "ga"):
+        logs[f"{c}_season_avg"] = prior(c, lambda s: s.expanding().mean())
+        n_prev = prior(c, lambda s: s.notna().cumsum())
+        ew = prior(c, lambda s: s.ewm(halflife=halflife, ignore_na=True).mean())
+        logs[f"{c}_form"] = (ew.fillna(LEAGUE_MEAN_GOALS) * n_prev + LEAGUE_MEAN_GOALS * prior_games) / (n_prev + prior_games)
+    logs = logs.rename(columns={"win_roll": "win_pct_roll"})
 
-    df["gf_roll_away"] = df.apply(lambda r: get_stat(r, "gf_roll") if False else np.nan, axis=1)
-    # simpler: look up away entries
-    def get_away_stat(row, col):
-        team = row["away_team"]
-        sel = logs[(logs["team"] == team) & (logs["shared_id"] == row["game_pk"]) & (logs["is_home"] == False)]
-        if sel.empty:
-            return np.nan
-        return sel.iloc[0][col]
+    prev = logs.groupby("team", sort=False)["game_date"].shift()
+    rest = (logs["game_date"] - prev).dt.total_seconds() / 86400.0
+    logs["b2b"] = (rest < 1.5).astype(int)
+    logs["rest_days"] = rest.clip(upper=4).fillna(4).round()
 
-    df["gf_roll_away"] = df.apply(lambda r: get_away_stat(r, "gf_roll"), axis=1)
-    df["ga_roll_away"] = df.apply(lambda r: get_away_stat(r, "ga_roll"), axis=1)
-    df["win_pct_roll_away"] = df.apply(lambda r: get_away_stat(r, "win_pct_roll"), axis=1)
-    df["gf_season_avg_away"] = df.apply(lambda r: get_away_stat(r, "gf_season_avg"), axis=1)
-    df["ga_season_avg_away"] = df.apply(lambda r: get_away_stat(r, "ga_season_avg"), axis=1)
-
-    # rest days simple measure: days since last game for each team
-    last_game = {}
-    rest_home = []
-    rest_away = []
-    for _, r in df.iterrows():
-        hd = r["home_team"]
-        ad = r["away_team"]
-        date = r["game_date"]
-        rh = (date - last_game.get(hd, date)).days if hd in last_game else 0
-        ra = (date - last_game.get(ad, date)).days if ad in last_game else 0
-        rest_home.append(rh)
-        rest_away.append(ra)
-        last_game[hd] = date
-        last_game[ad] = date
-    df["rest_days_home"] = rest_home
-    df["rest_days_away"] = rest_away
-
+    cols = ["gf_roll", "ga_roll", "win_pct_roll", "gf_season_avg", "ga_season_avg",
+            "gf_form", "ga_form", "rest_days", "b2b"]
+    for side, is_home in (("home", True), ("away", False)):
+        part = logs[logs["is_home"] == is_home].set_index("row")[cols]
+        for c in cols:
+            df[f"{c}_{side}"] = part[c]
+    df["form_diff"] = (df["gf_form_home"] - df["ga_form_home"]) - (df["gf_form_away"] - df["ga_form_away"])
+    if "game_type" in df:
+        df["playoff"] = (df["game_type"] == 3).astype(int)
+    else:
+        df["playoff"] = (df["game_pk"].astype("int64") // 10000 % 100 == 3).astype(int) if "game_pk" in df else 0
     return df
+
+
+def build_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Full pipeline: Elo + form. Safe to call on a mix of played and unplayed games."""
+    return rolling_team_stats(compute_elo(df))
 
 
 def add_goalie_features(df: pd.DataFrame, window: int = 5) -> pd.DataFrame:
-    # Enrich dataframe with starting goalie ids and rolling save percentage features using ESPN boxscores
+    # Enrich dataframe with starting goalie ids and rolling save percentage features using ESPN boxscores.
+    # NOTE: uses the *actual* starter from the boxscore, which is not known before puck drop for
+    # unplayed games. Not part of FEATURES until a pre-game confirmed-starter source is wired in.
     df = df.copy()
-    # default columns
     df["goalie_id_home"] = None
     df["goalie_id_away"] = None
     df["goalie_sv_pct_home_roll"] = np.nan
@@ -108,7 +163,6 @@ def add_goalie_features(df: pd.DataFrame, window: int = 5) -> pd.DataFrame:
     df["goalie_games_home_roll"] = 0
     df["goalie_games_away_roll"] = 0
 
-    # local cache to avoid repeated network calls
     goalie_cache = {}
 
     from .boxscore import get_starting_goalies, get_goalie_rolling_stats
@@ -123,7 +177,6 @@ def add_goalie_features(df: pd.DataFrame, window: int = 5) -> pd.DataFrame:
         df.at[idx, "goalie_id_home"] = home_gid
         df.at[idx, "goalie_id_away"] = away_gid
 
-        # fetch rolling stats with caching keyed by (goalie_id, window, date)
         def fetch_roll(gid):
             key = (gid, window, pd.to_datetime(game_date).strftime("%Y-%m-%d"))
             if gid is None:
@@ -133,10 +186,9 @@ def add_goalie_features(df: pd.DataFrame, window: int = 5) -> pd.DataFrame:
             try:
                 gs = get_goalie_rolling_stats(gid, pd.to_datetime(game_date), window=window)
                 goalie_cache[key] = (gs.get("sv_pct"), gs.get("games"))
-                return goalie_cache[key]
             except Exception:
                 goalie_cache[key] = (None, 0)
-                return goalie_cache[key]
+            return goalie_cache[key]
 
         svh, gh = fetch_roll(home_gid)
         sva, ga = fetch_roll(away_gid)

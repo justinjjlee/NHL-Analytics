@@ -23,23 +23,19 @@ else:
 
 # %% Team success measurements
 # -----------------------------------------------------
-# Load the current data
-try: # If the data exist,
-    df_box_team   = pd.read_csv(
-        f"./latest/box/{iter_year}_box_team.csv",
-        parse_dates = ['gameDate'], 
-        index_col = 'gameIdx'
-    )
-
+# NHL_SEASONS="2024 2025" overrides the season(s) to (re)process
+for iter_year in [int(x) for x in os.environ.get("NHL_SEASONS", str(iter_year)).split()]:
+    path_team = f"./latest/box/{iter_year}_box_team.csv"
+    if not os.path.exists(path_team):
+        print(f"{path_team} does not exist. Skipping.")
+        continue
+    df_box_team = pd.read_csv(path_team, parse_dates=['gameDate'], index_col='gameIdx')
     team_season = nhl_dataproc_teamsuccess(iter_year)
     df_kpi, summary_game = team_season.dataproc(df_box_team)
-
     summary_game.to_csv(f"./latest/box/{iter_year}_box_gameStats.csv")
+    os.makedirs("./latest/team/season", exist_ok=True)
     df_kpi.to_csv(f"./latest/team/season/{iter_year}_team_season.csv")
-
-    print("Team - season-level statistics compute completed")
-except: # Data does not exist
-    print("The data currently does not exist. Exit the process safely.")
+    print(f"Team - season-level statistics compute completed for {iter_year}")
 
 # %% Plot: Generate statistics for team success measurements
 '''

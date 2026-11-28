@@ -7,26 +7,18 @@ from typing import Optional
 from .apisports import fetch_schedule_from_api_sports
 from .nhl_api import fetch_schedule_nhle
 
-SCHEDULE_URL = "https://statsapi.web.nhl.com/api/v1/schedule"
-
-# ESPN scoreboard endpoint (no API key required)
+# ESPN scoreboard endpoint (no API key required). Fallback only: ESPN uses full team names
+# ("Boston Bruins") and its own event ids, so its rows don't line up with NHLe/latest/box data.
 ESPN_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard"
 
 
 def fetch_schedule(start_date: str, end_date: str) -> pd.DataFrame:
-    params = {"startDate": start_date, "endDate": end_date, "expand": "schedule.teams,schedule.linescore"}
-    # Try NHLe (api-web.nhle.com) first if it is reachable/configured
+    # NHLe (api-web.nhle.com) is the primary source. statsapi.web.nhl.com was retired in 2023.
     try:
-        nhl_resp = fetch_schedule_nhle(start_date, end_date)
-        if nhl_resp is not None:
-            data = nhl_resp
-        else:
-            session = get_session()
-            resp = session.get(SCHEDULE_URL, params=params, timeout=30)
-            if resp.status_code == 401:
-                logging.error("401 Unauthorized when fetching NHL API schedule")
-                resp.raise_for_status()
-            data = resp.json()
+        data = fetch_schedule_nhle(start_date, end_date)
+        if data is None:
+            logging.warning("NHLe schedule unavailable; falling back to ESPN")
+            return fetch_schedule_espn(start_date, end_date)
         rows = []
         for date_block in data.get("dates", []):
             for game in date_block.get("games", []):
@@ -52,8 +44,13 @@ def fetch_schedule(start_date: str, end_date: str) -> pd.DataFrame:
                     "away_team_id": away_id,
                     "home_score": home_score,
                     "away_score": away_score,
+                    "game_type": game.get("gameType"),
+                    "period_ending": game.get("periodEnding"),
                 })
         df = pd.DataFrame(rows)
+        if df.empty:
+            # NHLe reachable but returned nothing usable -> try ESPN rather than silently training on nothing
+            return fetch_schedule_espn(start_date, end_date)
         return df
     except Exception:
         # Fall back to ESPN scoreboard API if NHL API fails

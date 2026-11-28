@@ -11,3 +11,12 @@ all_packages.txt
 
 # Remove raw files not used in the main process or large enough
 **_extension.csv*
+# Model package: HTTP response cache (multi-GB), generated outputs, trained models, logs
+packages/nhl_model/nhl_model/data/cache/
+outputs/
+packages/nhl_model/nhl_model/outputs/
+models/
+logs/
+*.joblib
+.pytest_cache/
+.venv/
