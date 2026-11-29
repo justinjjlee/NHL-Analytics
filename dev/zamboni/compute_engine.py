@@ -608,4 +608,10 @@ class ZamboniComputeEngine:
             if res:
                 results.append(res)
 
+        if "model_predictions" in domains:
+            from .model_skill import model_predictions_skill
+            res = model_predictions_skill(entities)
+            if res:
+                results.append(res)
+
         return results

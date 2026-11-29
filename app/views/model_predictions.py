@@ -136,6 +136,44 @@ def _start_et(x):
         return ""
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def load_scores(day: str) -> pd.DataFrame:
+    """Live status and final scores for the slate from the NHL schedule feed (refreshed every 5 min)."""
+    nxt = (pd.Timestamp(day) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    try:
+        d = _import("data").fetch_schedule(day, nxt)
+        return d[["game_pk", "status", "home_score", "away_score", "period_ending"]].rename(
+            columns={"status": "res_status", "home_score": "res_home", "away_score": "res_away",
+                     "period_ending": "res_period"})
+    except Exception:
+        return pd.DataFrame(columns=["game_pk", "res_status", "res_home", "res_away", "res_period"])
+
+
+def _result(r) -> str:
+    """'TOR 3–1 ✓' (✓ = the blend's favourite won), 'Live', or ''."""
+    st_ = str(r.get("res_status") or "")
+    if st_ in ("LIVE", "CRIT"):
+        return "Live"
+    if st_ not in ("FINAL", "OFF") or pd.isna(r.get("res_home")):
+        return ""
+    h, a = int(r["res_home"]), int(r["res_away"])
+    win = r["home_team"] if h > a else r["away_team"]
+    p = r["pred_home_win_prob_blend"] if pd.notna(r["pred_home_win_prob_blend"]) else r["pred_home_win_prob"]
+    fav = r["home_team"] if p >= 0.5 else r["away_team"]
+    extra = f" {r['res_period']}" if r.get("res_period") in ("OT", "SO") else ""
+    return f"{win} {max(h, a)}–{min(h, a)}{extra} " + ("✓" if win == fav else "✗")
+
+
+def _total_result(r) -> str:
+    if str(r.get("res_status") or "") not in ("FINAL", "OFF") or pd.isna(r.get("res_home")) or pd.isna(r["ou_line"]):
+        return ""
+    t = int(r["res_home"]) + int(r["res_away"])
+    side = "over" if t > r["ou_line"] else "under" if t < r["ou_line"] else "push"
+    lean = r["p_over_model"] - r["p_over_market"] if pd.notna(r["p_over_model"]) and pd.notna(r["p_over_market"]) else np.nan
+    mark = "" if pd.isna(lean) or lean == 0 or side == "push" else (" ✓" if (lean > 0) == (side == "over") else " ✗")
+    return f"{t} {side}{mark}"
+
+
 @st.cache_data(show_spinner=False)
 def zamboni_explain(facts: str, n_picks: int):
     if ROOT not in sys.path:
@@ -148,10 +186,11 @@ def zamboni_explain(facts: str, n_picks: int):
 # Every view control uses an mp_* session key, so "Reset view" only has to drop those keys.
 VIEWS = {
     "Overview": ["Start (ET)", "Matchup", "Home win % (blend)", "Model − market", "DK home / away", "O/U line",
-                 "Over: model − market"],
+                 "Over: model − market", "Result"],
     "Moneyline": ["Start (ET)", "Matchup", "Home win % (blend)", "Market home %", "Model home %", "Model − market",
-                  "DK home / away"],
-    "Totals": ["Start (ET)", "Matchup", "O/U line", "Model total", "Over % market / model", "Over: model − market"],
+                  "DK home / away", "Result"],
+    "Totals": ["Start (ET)", "Matchup", "O/U line", "Model total", "Over % market / model", "Over: model − market",
+               "Total result"],
     "Goalies": ["Start (ET)", "Matchup", "Away goalie", "Home goalie", "Home win % (blend)", "Model − market"],
 }
 FILTERS = ["⚠ Check news", "Has line", "Not started"]
@@ -252,6 +291,8 @@ df["gap"] = df["pred_home_win_prob"] - df["market_home"]
 df["flagged"] = df["gap"].abs() >= FLAG_GAP
 df["final"] = df.get("already_final", False)
 df["final"] = df["final"].fillna(False).astype(bool)
+df = df.merge(load_scores(day), on="game_pk", how="left")
+df["final"] = df["final"] | df["res_status"].isin(["FINAL", "OFF"])
 
 P = _import("picks")
 cand = P.candidates(df, w_model, w_tot)
@@ -323,6 +364,8 @@ with tab_slate:
                                  if pd.notna(r["p_over_market"]) and pd.notna(r["p_over_model"]) else None),
         "Away goalie": _goalie(r, "away"),
         "Home goalie": _goalie(r, "home"),
+        "Result": _result(r),
+        "Total result": _total_result(r),
     } for _, r in view_df.iterrows()]
     if not rows:
         st.info("No games match the filters. Clear them or press **Reset view**.")
@@ -340,6 +383,9 @@ with tab_slate:
             column_order=None if view == "All" else VIEWS[view],
             column_config={
                 "Start (ET)": cc.TextColumn(width="small"),
+                "Result": cc.TextColumn(help="Winner and score. ✓ = the pre-game favourite (blend) won, ✗ = upset"),
+                "Total result": cc.TextColumn(help="Final total vs the O/U line. ✓/✗ = the model's over/under lean "
+                                                   "(vs the market) was right / wrong"),
                 "Matchup": cc.TextColumn(pinned=True, width=110, help="⚠ = model 8+ pts from the market"),
                 "Home win % (blend)": cc.NumberColumn("Home win %", help="Market price nudged by the model (blend). "
                                                                          "The number to use."),
@@ -354,6 +400,11 @@ with tab_slate:
                 "Away goalie": cc.TextColumn(width="medium"), "Home goalie": cc.TextColumn(width="medium"),
             },
         )
+    done = [x for x in rows if x["Result"].endswith(("✓", "✗"))]
+    if done:
+        fav = sum(x["Result"].endswith("✓") for x in done)
+        st.caption(f":material/sports_score: Finished so far: the pre-game favourite won {fav} of {len(done)}. "
+                   "Full grading is on **Game Recaps** once the recap is published.")
     st.caption("Gap colours: 🟩 model higher than the market (home team / over) · 🟥 lower · darker = bigger. "
                "They show disagreement, not value. ⚠ = 8+ pt gap, check news. "
                "Goalies (Daily Faceoff, then ESPN): ✓ confirmed · (likely) · (exp.) expected · (unconf.) · "

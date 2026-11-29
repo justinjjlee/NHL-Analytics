@@ -90,6 +90,13 @@ def append_log(slate: pd.DataFrame, path) -> None:
     log = slate.assign(run_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     log = log.reindex(columns=LOG_COLS)
     path = Path(path)
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            header = f.readline().strip().split(",")
+        if header != LOG_COLS:  # columns changed since the log was started: rewrite it with the new header
+            old = pd.read_csv(path)
+            pd.concat([old.reindex(columns=LOG_COLS), log], ignore_index=True).to_csv(path, index=False)
+            return
     log.to_csv(path, mode="a", header=not path.exists(), index=False)
 
 

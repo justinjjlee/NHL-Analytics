@@ -39,6 +39,13 @@ OFF_TOPIC_PATTERNS = [
 ]
 
 # ── Layer 2: Positive Hockey, NHL & Rinklytics Signals ────────────────────────
+MODEL_PHRASES = (
+    "the model", "model like", "model's", "model pick", "model do", "model predict", "prediction model",
+    "predictions", "best bet", "picks tonight", "any picks", "top picks", "tonight's games", "tonight's slate",
+    "games tonight", "slate tonight", "starting goalie", "starting goalies", "win probability", "win chance",
+    "pronostic", "le modèle", "ce soir",
+)
+
 HOCKEY_DOMAIN_KEYWORDS: Set[str] = {
     # General Hockey & NHL
     "nhl", "hockey", "ice", "puck", "rink", "skater", "skaters", "goalie", "goalies",
@@ -197,6 +204,11 @@ def evaluate_hockey_guardrail(query: str, lang: str = "EN") -> GuardrailDecision
                 error_code="NON_HOCKEY_QUERY",
                 error_message=msg,
             )
+
+    # ── Layer 1C: Rinklytics prediction-model questions ───────────────────────
+    # "Who does the model like tonight?" has no hockey keyword but can only mean our NHL model. Added after
+    # the off-topic check so "best bets for the NFL tonight" is still rejected.
+    matched_signals += [f"model:{ph}" for ph in MODEL_PHRASES if ph in q_low]
 
     # ── Layer 2: Require Positive Hockey or Rinklytics Methodology Signal ─────
     # Also check meta-questions about how the dashboard/calculations work if they reference metrics/pages

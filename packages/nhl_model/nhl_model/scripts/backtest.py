@@ -40,6 +40,8 @@ from src import picks as P  # noqa: E402
 REPO = Path(__file__).resolve().parents[4]
 BOX = REPO / "latest" / "box"
 CARD = Path(__file__).resolve().parents[1] / "model_card.json"
+# Walk-forward pre-game predictions per game (read by the recaps page and Zamboni for dates before live logging)
+PREGAME = Path(__file__).resolve().parents[1] / "backtest_predictions.csv"
 GAP_BINS = [-1, -0.08, -0.04, 0.04, 0.08, 1]
 warnings.filterwarnings("ignore", category=UserWarning)
 
@@ -146,6 +148,27 @@ def pick_rule_history(ml: pd.DataFrame, tot: pd.DataFrame | None, min_ev: float 
     return pd.DataFrame(out)
 
 
+def write_pregame(pregame, market, tstack) -> None:
+    """One row per backtested game: the walk-forward model probability (trained on earlier seasons only),
+    the de-vigged pre-game market and, where the O/U line is known, the model's P(over) at that line."""
+    if not pregame:
+        return
+    out = pd.concat(pregame, ignore_index=True)
+    mk = market[[c for c in ("game_pk", "p_market", "home_odds_value", "away_odds_value", "ou_line",
+                             "p_over_market") if c in market]]
+    out = out.merge(mk, on="game_pk", how="left")
+    if tstack:
+        out = out.merge(pd.concat(tstack)[["game_pk", "p_over_model"]].drop_duplicates("game_pk"), on="game_pk",
+                        how="left")
+    out = out.rename(columns={"pred_home_win_prob": "p_model", "pred_total": "pred_total_goals",
+                              "p_market": "market_home", "home_odds_value": "dk_home", "away_odds_value": "dk_away"})
+    out["game_date"] = pd.to_datetime(out["game_date"], utc=True).dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    num = out.select_dtypes("float").columns
+    out[num] = out[num].round(5)
+    out.to_csv(PREGAME, index=False)
+    print(f"Wrote {PREGAME} ({len(out):,} games)")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--seasons", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
@@ -164,7 +187,7 @@ def main(argv=None):
     df["diff"] = df["home_score"] - df["away_score"]
     market = load_market()
 
-    rows, bets, regs, stack, totals, coverage, tstack, slates = [], [], [], [], [], [], [], []
+    rows, bets, regs, stack, totals, coverage, tstack, slates, pregame = [], [], [], [], [], [], [], [], []
     for s in args.seasons:
         tr, te = df["season"] < s, df["season"] == s
         if not te.any():
@@ -187,6 +210,8 @@ def main(argv=None):
         t["pred_total"] = tot.predict(t[totf])
         over_model = OverModel().fit(df.loc[tr, totf], df.loc[tr, "total"])
         m = t.merge(market, on="game_pk")
+        pregame.append(t[["game_pk", "season", "game_date", "home_team", "away_team", "pred_home_win_prob",
+                          "pred_total"]])
         mml = m.dropna(subset=["p_market"])
         coverage.append({"season": s, "games": int(len(t)), "with_pregame_line": int(len(mml))})
         if len(mml):
@@ -274,6 +299,7 @@ def main(argv=None):
                      "totals_vs_market": totals, "betting": bets})
     if not args.no_card:
         CARD.write_text(json.dumps(card, indent=2, default=float))
+        write_pregame(pregame, market, tstack)
         print(f"\nWrote {CARD}")
 
 

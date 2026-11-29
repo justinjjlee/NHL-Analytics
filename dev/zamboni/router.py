@@ -64,6 +64,7 @@ DOMAIN_TO_PIPELINE_ID: Dict[str, str] = {
     "draft": "skill_draft_lifecycle",
     "map_travel": "skill_map_travel",
     "scoreboard_recaps": "skill_scoreboard_and_recaps",
+    "model_predictions": "skill_model_predictions",
 }
 
 
@@ -131,6 +132,10 @@ def route_query_decision(query: str) -> RouteDecision:
 
     if any(k in q_low for k in ("scoreboard", "recap", "recaps", "odds", "moneyline", "game script", "comeback", "wire_to_wire", "blowout", "slate", "tableau des scores", "résumé", "résumés")):
         domains.append("scoreboard_recaps")
+
+    from .model_skill import matches as _model_matches  # prediction model: tonight's slate, picks, model vs result
+    if _model_matches(query):
+        domains.append("model_predictions")
 
     if any(k in q_low for k in ("rpe", "pythagorean", "rwin_fittedpe", "rpi", "rating percentage index", "pairwise", "pairwise_win", "common opponent", "strength of record", "kpinorm", "kpi_pe", "kpi_pairwise", "hot streak", "win streak", "team season", "standings", "classement")):
         domains.append("team_season")
@@ -246,6 +251,9 @@ def route_query_decision(query: str) -> RouteDecision:
         intent = "DATA_QUERY"
     else:
         intent = "METHODOLOGY"
+
+    if "model_predictions" in domains and intent == "METHODOLOGY" and not methodology_cues:
+        intent = "DATA_QUERY"  # "who does the model like tonight" asks for data, not a formula
 
     # Build explicit list of pipeline_ids for Pattern 3 multi-pipeline routing
     pipeline_ids: List[str] = ["methodology_rag"]

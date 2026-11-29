@@ -115,6 +115,8 @@ class ZamboniAgent:
 
         # ── Node 3: Retrieve Canonical Methodology Chunks (RAG Worker) ────────
         chunks = self.rag.retrieve(query=query, target_domains=target_domains, top_k=top_k_rag)
+        if target_domains == ["model_predictions"] and intent == "DATA_QUERY":
+            chunks = []  # "the model" otherwise pulls in the xG model's methodology article
 
         # ── Node 4: Execute Deterministic DuckDB/Pandas Compute Workers ───────
         computed_results = self.compute.execute_skills(

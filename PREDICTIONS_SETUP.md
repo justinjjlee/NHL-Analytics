@@ -71,6 +71,31 @@ The page screens every priced side on the slate: home and away moneyline, over a
   - When a reply is dropped, the facts are shown instead.
   - Use `zamboni:latest` (7B), not `zamboni-fast`. The 3B model passes the number checks but sometimes gets the wording wrong. A cold load can take about 2 minutes, which is why the timeout is 300 s.
 
+### Where else the model shows up
+
+| Place | What it shows | Source |
+|---|---|---|
+| **Game Recaps** | "Pre-game model vs result" panel. Cards: favourites won, blend vs market log loss, the model's side when it disagreed with the market, over/under lean, biggest upset. Also a game-by-game table and a code-written summary, and one line on each game card | [src/scorecard.py](packages/nhl_model/nhl_model/src/scorecard.py) |
+| **Model Predictions** | `Result` and `Total result` columns as games finish (✓ means the favourite won or the over/under lean was right), plus a running "favourite won x of y" | NHL schedule feed, refreshed every 5 minutes |
+| **Agent Zamboni chat** | Answers questions like "who does the model like tonight", "any picks", "how did the model do last night" and "TOR win probability" from the predictions file, the pick screen and the scorecard | [dev/zamboni/model_skill.py](dev/zamboni/model_skill.py) |
+
+- **Pre-game source, best first:**
+  1. The last live run before puck drop, from `outputs/prediction_log.csv`.
+  2. `backtest_predictions.csv`, written by `backtest.py`. These are walk-forward predictions for 2023-24 onward: trained only on earlier seasons and using actual starters, so they are not live predictions. Recaps label which source a slate used.
+- **Missing files:** if both are missing (for example, a deploy without these files), the model sections are hidden.
+- **The LLM never writes the facts.**
+  - **Game Recaps:** the summary is written by code. "Zamboni's take" only rewrites it in a broadcast voice ([`rewrite_results`](dev/zamboni/picks_explainer.py)).
+  - **Why only a rewrite:** in testing, the 7B model failed 0 of 7 tries at summarizing the raw numbers. It swapped favourite and underdog counts, did its own arithmetic and graded the model on one night. Rewriting the correct summary passed 6 of 6.
+  - **Checks on every reply:**
+    - every number has to come from the facts for the game the sentence names;
+    - no new names;
+    - no verdict words such as "poorly", "struggled" or "correctly predicted";
+    - favourite and underdog counts have to match;
+    - no mention of the market on a night with no stored line;
+    - no betting suggestions.
+  - **When a reply is dropped:** only the code-written summary is shown.
+- **Zamboni chat:** the deterministic answer is the model data itself, and brief mode summarizes it under the same synthesizer checks.
+
 ### Data sources
 
 - **History:** completed games from `latest/box/<season>_box.csv`, 2013 onward. This is the same data the backtest uses.

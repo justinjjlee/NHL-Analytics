@@ -27,6 +27,8 @@ _OK_WORDS = {
     "value", "moneyline", "total", "totals", "over", "under", "closest", "qualifying", "news", "goalie",
     "goalies", "starters", "backtest", "price", "prices", "margin", "vig", "edge", "fair", "raw", "check",
     "here", "right", "rather", "then", "than", "one", "two", "three", "four", "five", "first", "second",
+    "ladies", "gentlemen", "folks", "fans", "hockey", "what", "talk", "buckle", "and", "but", "last", "night",
+    "of", "on", "in", "with", "the", "a", "an", "it", "that", "this", "no",
 }
 
 SYSTEM = (
@@ -79,24 +81,96 @@ def check(text: str, facts: str, n_picks: int) -> List[str]:
     bad += [f"number {p}" for p in sentence_problems(text, facts)]
     for w in unsupported_names(text, facts):
         base = re.sub(r"['’]s$", "", w).lower()
-        if base not in _OK_WORDS and base not in facts.lower():
+        singular = re.sub(r"(?<=[a-z])s$", "", base)  # "Underdogs" when the facts say "underdog"
+        if not ({base, singular} & _OK_WORDS) and base not in facts.lower() and singular not in facts.lower():
             bad.append(f"name {w}")
     if n_picks == 0 and re.search(r"\b(take|back|hammer|play|bet on|recommend(ed)?)\b\s+(the\s+)?[A-Z]{2,3}\b", text):
         bad.append("suggests a pick although none qualified")
     return bad
 
 
+RESULTS_SYSTEM = (
+    "You are Agent Zamboni, the analytics assistant for Rinklytics. You review how the pre-game model and the "
+    "betting market did against tonight's NHL results. Rules: use ONLY the facts given; copy numbers exactly and "
+    "never calculate new ones (no sums, differences or percentages of your own); "
+    "only for the game they belong to; refer to teams by the three-letter codes used in the facts; a lower log "
+    "loss is better; one night is a small sample, so describe what happened without judging the model (no words "
+    "like poorly, well, struggled); no betting advice. Write 3-4 plain sentences, no lists, no headings."
+)
+
+
 def explain(facts: str, n_picks: int, post: Callable[[str, dict], Optional[str]] = _post) -> Tuple[Optional[str], str]:
-    """-> (explanation or None, status). status says which model answered or why nothing is shown."""
+    """Explain the top-picks screen. -> (explanation or None, status)."""
+    return grounded(facts, SYSTEM, "Explain tonight's screen result.", n_picks=n_picks, post=post)
+
+
+# One night is noise: a results review may describe what happened, never grade the model.
+VERDICT = re.compile(r"\b(poor(ly)?|struggl\w*|excellent|terrible|impressive|well|badly|strong(ly)?|weak(ly)?|"
+                     r"fared|outperform\w*|underperform\w*|failed|success\w*|mixed|accurate(ly)?|inaccurate\w*|"
+                     r"correctly|incorrectly|predicted (the |an |several |many )?upsets?)\b", re.I)
+_FAV = re.compile(r"favou?rites? \(blend\) won (\d+) of (\d+); underdogs won (\d+)", re.I)
+
+
+def results_problems(text: str, facts: str) -> List[str]:
+    """Rules a small model breaks while every number still appears in the facts: grading the model on one
+    night, swapping the favourite/underdog counts, and talking about a market that had no line."""
+    bad = []
+    m = VERDICT.search(text)
+    if m:
+        bad.append(f"verdict '{m.group(0)}'")
+    f = _FAV.search(facts)
+    if f:
+        fav, games, dogs = f.groups()
+        for word, want in (("favou?rites?", fav), ("underdogs?", dogs)):
+            for hit in re.finditer(rf"\b{word}\b\D{{0,40}}?(\d+)", text, re.I):
+                if hit.group(1) not in (want, games):
+                    bad.append(f"{hit.group(0)[:30]}… (should be {want})")
+    if "log loss" not in facts.lower() and re.search(r"\bmarket\b", text, re.I):
+        bad.append("mentions the market although no game had a line")
+    return bad
+
+
+REWRITE_SYSTEM = (
+    "You are Agent Zamboni, the voice of Rinklytics. Rewrite the given summary of NHL results in a lively "
+    "hockey-broadcast voice. Keep every fact and number exactly as written; add no new facts, numbers, teams or "
+    "opinions about the model; refer to teams by the three-letter codes used; say 'on this slate', not 'tonight'; "
+    "2-3 sentences, no lists."
+)
+
+
+def rewrite_results(prose: str, post: Callable[[str, dict], Optional[str]] = _post) -> Tuple[Optional[str], str]:
+    """Reword a code-written, already-correct slate summary (scorecard.slate_prose) in Zamboni's voice.
+    Small local models misstate facts when they summarize raw numbers, but can reword a correct text; the
+    same grounding checks apply, with the summary split into one sentence per line as the evidence."""
+    evidence = "\n".join(re.split(r"(?<=[.!?])\s+", prose.strip()))
+    return grounded(evidence, REWRITE_SYSTEM, f"SUMMARY:\n{prose}\n\nRewrite it.", n_picks=0, post=post,
+                    max_tokens=200, extra_check=results_problems)
+
+
+def explain_results(facts: str, post: Callable[[str, dict], Optional[str]] = _post) -> Tuple[Optional[str], str]:
+    """Review pre-game model vs results for a slate (scorecard.slate_facts). -> (explanation or None, status)."""
+    has_market = "log loss" in facts.lower()
+    task = ("Summarize how the pre-game model and market did on this slate." if has_market else
+            "Summarize how the pre-game model did on this slate. There was no betting line, so do not mention "
+            "the market.")
+    return grounded(facts, RESULTS_SYSTEM, task, n_picks=0, post=post, max_tokens=240,  # 0: no bet suggestions
+                    extra_check=results_problems)
+
+
+def grounded(facts: str, system: str, task: str, n_picks: Optional[int] = None,
+             post: Callable[[str, dict], Optional[str]] = _post, max_tokens: int = 260,
+             extra_check: Optional[Callable[[str, str], List[str]]] = None) -> Tuple[Optional[str], str]:
+    """Any short LLM explanation over deterministic facts, behind the grounding check.
+    n_picks=0 also rejects replies that suggest a bet; extra_check adds task-specific rules."""
     base = os.environ.get("ZAMBONI_LLM_URL") or OLLAMA_URL
     url, alive, model = resolve_lm_studio_endpoint(base)
     if not alive and base.rstrip("/") != OLLAMA_URL:
         url, alive, model = resolve_lm_studio_endpoint(OLLAMA_URL)
     if not alive:
         return None, "local LLM not reachable (start Ollama, e.g. run_local.ps1)"
-    payload = {"model": model, "temperature": 0.1, "max_tokens": 260,
-               "messages": [{"role": "system", "content": SYSTEM},
-                            {"role": "user", "content": f"FACTS:\n{facts}\n\nExplain tonight's screen result."}]}
+    payload = {"model": model, "temperature": 0.1, "max_tokens": max_tokens,
+               "messages": [{"role": "system", "content": system},
+                            {"role": "user", "content": f"FACTS:\n{facts}\n\n{task}"}]}
     bad: List[str] = []
     for attempt in range(2):  # one retry, cooler, when the first reply fails the grounding check
         try:
@@ -106,7 +180,9 @@ def explain(facts: str, n_picks: int, post: Callable[[str, dict], Optional[str]]
         text = clean_zamboni_prose(raw or "").strip()
         if not text:
             return None, f"{model} returned nothing"
-        bad = check(text, facts, n_picks)
+        bad = check(text, facts, n_picks if n_picks is not None else 1)
+        if extra_check:
+            bad += extra_check(text, facts)
         if not bad:
-            return text, f"{model} · grounded on the screen's facts"
+            return text, f"{model} · grounded on the facts"
     return None, f"{model} reply dropped by the grounding check ({', '.join(bad[:3])}); showing the facts instead"

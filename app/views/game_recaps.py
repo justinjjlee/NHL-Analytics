@@ -44,6 +44,14 @@ except ImportError:
     except ImportError:
         load_scoreboard_box_and_odds = None
 
+try:
+    from exe import model_bridge
+except ImportError:
+    try:
+        from app.exe import model_bridge
+    except ImportError:
+        model_bridge = None
+
 
 def format_engine_badge(model_name: str) -> str:
     """Format human-readable badge for the active narrative engine writing out the exact model."""
@@ -428,6 +436,81 @@ def render_editorial_guide_expander():
                 )
 
 
+def render_model_scorecard(target_date: str, game_records: list) -> dict:
+    """Pre-game model vs result for the slate. Returns {game_id: one-line summary} for the game cards.
+    Hidden entirely when no pre-game predictions exist for these games."""
+    if model_bridge is None or not game_records:
+        return {}
+    res = pd.DataFrame([{"game_pk": g.get("game_id"), "home_score": g.get("home_score"),
+                         "away_score": g.get("away_score"), "period_ending": g.get("period_ending")}
+                        for g in game_records])
+    try:
+        graded, summary = model_bridge.grade_results(res)
+        sc = model_bridge.model_module("scorecard")
+    except Exception:
+        return {}
+    if not summary.get("games"):
+        return {}
+    lines = {int(r["game_pk"]): sc.game_line(r) for _, r in graded.iterrows()}
+    live = summary["sources"] == ["live"]
+    src = ("live pre-game predictions (last run before puck drop)" if live else
+           "walk-forward backtest predictions (trained on earlier seasons, actual starters)"
+           if summary["sources"] == ["backtest"] else "live pre-game runs where logged, backtest otherwise")
+    with st.container(border=True):
+        st.markdown("### Pre-game model vs result")
+        st.caption(f"Source: {src}. Favourite = market price nudged by the model (blend). "
+                   "One night is a small sample; see Model Predictions → Model quality for the long run.")
+        with st.container(horizontal=True, wrap=True, gap="small"):
+            st.metric("Favourites won", f"{summary['favourites_won']} / {summary['games']}", border=True, width=175)
+            if summary["with_market"]:
+                st.metric("Log loss: blend vs market", f"{summary['ll_blend']:.3f} / {summary['ll_market']:.3f}",
+                          border=True, width=230, help="Lower is better. Only games with a pre-game line.")
+            if summary["model_side_games"]:
+                st.metric("Model's side vs market", f"{summary['model_side_won']} / {summary['model_side_games']}",
+                          border=True, width=190, help="Games where the model disagreed with the market: how often "
+                                                       "the team it leaned toward won")
+            if summary["total_lean_games"]:
+                st.metric("O/U lean right", f"{summary['total_lean_right']} / {summary['total_lean_games']}",
+                          border=True, width=175)
+            u = summary["biggest_upset"]
+            st.metric("Biggest upset", f"{u['winner']} {100 * u['p_winner']:.0f}%", border=True, width=175,
+                      help=f"{u['matchup']}: pre-game win chance of the team that won")
+        table = pd.DataFrame({
+            "Matchup": graded["away_team"] + " @ " + graded["home_team"],
+            "Final": graded["away_score"].astype(int).astype(str) + "–" + graded["home_score"].astype(int).astype(str),
+            "Winner": graded["winner"],
+            "Winner's pre-game %": (100 * graded["p_winner_blend"]).round(1),
+            "Market home %": (100 * graded["market_home"]).round(1),
+            "Model home %": (100 * graded["p_model"]).round(1),
+            "Favourite won": graded["favourite_won"].map({True: "✓", False: "✗"}),
+            "O/U": graded["ou_line"], "Total": graded["total"].astype(int),
+            "Model O/U lean": graded["model_total_lean"].fillna("").astype(str) + graded["model_total_lean_right"].map(
+                {1.0: " ✓", 0.0: " ✗"}).fillna(""),
+            "Source": graded["source"],
+        }).sort_values("Winner's pre-game %")
+        with st.expander("Game-by-game", expanded=False):
+            st.dataframe(table, hide_index=True, width="stretch",
+                         column_config={"Winner's pre-game %": st.column_config.ProgressColumn(
+                             format="%.0f%%", min_value=0, max_value=100)})
+        st.markdown(sc.slate_prose(summary, target_date))  # written by code: always correct
+        key = f"recap_model_take_{target_date}"
+        b1, b2 = st.columns([1, 3], vertical_alignment="center")
+        if b1.button("Zamboni's take", icon="🚜", key=f"btn_{key}", width="stretch",
+                     help="The local LLM retells the summary above in Zamboni's voice. Replies that change a "
+                          "number, add a name or judge the model are dropped."):
+            with st.spinner("Zamboni is reviewing the slate..."):
+                st.session_state[key] = model_bridge.zamboni_results_take(
+                    sc.slate_prose(summary, target_date, log_loss=False))
+        if key in st.session_state:
+            text, status = st.session_state[key]
+            b2.caption(status)
+            if text:  # a dropped reply shows nothing extra: the summary above already covers it
+                st.markdown(f"> {text}")
+        else:
+            b2.caption("The summary is written by code from the model and the stored lines; Zamboni only retells it.")
+    return lines
+
+
 def render_game_recaps_view():
     st.markdown(
         '<h1 style="display:flex; align-items:center; gap:12px; margin-bottom:0.2rem; flex-wrap:wrap;">'
@@ -616,6 +699,8 @@ def render_game_recaps_view():
         with st.expander("League Slate Media Review", expanded=False):
             st.markdown(expand_first_mention_abbreviations(slate_narrative))
 
+    model_lines = render_model_scorecard(target_date, game_records)
+
     st.divider()
 
     # -------------------------------------------------------------------------
@@ -686,6 +771,12 @@ def render_game_recaps_view():
 
             # Game Narrative Story (with first-mention abbreviations expanded)
             st.markdown(expand_first_mention_abbreviations(game.get("narrative_recap", "")))
+            try:
+                model_line = model_lines.get(int(game.get("game_id")))
+            except (TypeError, ValueError):
+                model_line = None
+            if model_line:
+                st.caption(f"📈 {model_line}")
 
             # Standout Milestones
             milestones_str = game.get("milestones_json")
