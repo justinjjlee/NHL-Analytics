@@ -43,6 +43,27 @@ def _model_pkg():
     return name
 
 
+def clv_module():
+    """scripts/clv_report.py, imported without leaking its `src` package into the app.
+
+    clv_report does `from src.market import ...`, which registers packages/nhl_model/nhl_model/src as the
+    top-level `src` and shadows the repo-root src/ that other pages need (Game Recaps' xG code imports
+    src.data.apinhle). Hide any existing `src*` modules during the import, then put the app's back."""
+    if "clv_report" in sys.modules:
+        return sys.modules["clv_report"]
+    is_src = lambda k: k == "src" or k.startswith("src.")
+    saved = {k: sys.modules.pop(k) for k in [k for k in sys.modules if is_src(k)]}
+    path0 = list(sys.path)
+    try:
+        sys.path.insert(0, os.path.join(PKG, "scripts"))
+        return importlib.import_module("clv_report")
+    finally:
+        for k in [k for k in sys.modules if is_src(k)]:
+            del sys.modules[k]
+        sys.modules.update(saved)
+        sys.path[:] = path0
+
+
 def _import(sub):
     return importlib.import_module(f"{_model_pkg()}.{sub}")
 
@@ -185,6 +206,7 @@ def zamboni_explain(facts: str, n_picks: int):
 # ── View state ────────────────────────────────────────────────────────────────────────────────────
 # Every view control uses an mp_* session key, so "Reset view" only has to drop those keys.
 VIEWS = {
+    "Cards": [],  # one card per game (app/exe/game_cards.py) instead of the table
     "Overview": ["Start (ET)", "Matchup", "Home win % (blend)", "Model − market", "DK home / away", "O/U line",
                  "Over: model − market", "Result"],
     "Moneyline": ["Start (ET)", "Matchup", "Home win % (blend)", "Market home %", "Model home %", "Model − market",
@@ -213,8 +235,7 @@ def reset_view():
 
 
 # This page is a wide table; the rest of the app stays centered.
-st.set_page_config(page_title="Model Predictions · Rinklytics", page_icon="🏒",
-                   layout="wide" if st.session_state.get(K("wide"), True) else "centered")
+st.set_page_config(page_title="Model Predictions · Rinklytics", page_icon="🏒")  # layout: set in app.py
 
 card = load_card()
 w_model = float(card.get("blend_weight_model", 0.1))
@@ -329,6 +350,59 @@ tab_slate, tab_picks, tab_inj, tab_quality = st.tabs(
 EDGE_COLS = ["Model − market", "Over: model − market"]
 
 
+try:
+    from exe import game_cards as GC
+except ImportError:  # page run directly from the repo root
+    sys.path.insert(0, os.path.join(ROOT, "app"))
+    from exe import game_cards as GC
+
+
+def render_cards(games: pd.DataFrame) -> None:
+    """One card per game (app/exe/game_cards.py) with a Details expander underneath."""
+    theme = "light"
+    try:
+        theme = st.context.theme.type or "light"
+    except Exception:
+        pass
+    picks_by = {(int(c["game_pk"]), c["pick"]): c for c in cand.to_dict("records")}
+    inj = load_injuries()
+    for _, r in games.iterrows():
+        res = _result(r)
+        res = "" if res == "" else ("LIVE" if res == "Live" else f"FINAL · {res}")
+        box = st.container(border=True)  # card and its details read as one unit
+        box.html(GC.CSS + GC.EMBED_CSS + GC.card_html(r, picks_by, theme=theme, flag_gap=FLAG_GAP, result=res))
+        with box.expander(f"Details · {r['away_team']} @ {r['home_team']}"):
+            d1, d2 = st.columns(2)
+            with d1:
+                st.markdown("**Probabilities (home)**")
+                st.markdown(
+                    f"- Blend **{_pct(r['pred_home_win_prob_blend'])}%** · market {_pct(r['market_home'])}% · "
+                    f"raw model {_pct(r['pred_home_win_prob'])}%\n"
+                    f"- Projected goal difference {r.get('pred_goal_diff', float('nan')):+.2f} · total "
+                    f"{r['pred_total_goals']:.2f}" + (f" vs line {r['ou_line']:g}" if pd.notna(r["ou_line"]) else ""))
+                sides = cand[cand["game_pk"] == r["game_pk"]]
+                if len(sides):
+                    st.markdown("**Top-picks screen**")
+                    st.dataframe(pd.DataFrame({"Side": sides["pick"], "Price": sides["price"].map(lambda v: f"{v:+d}"),
+                                               "EV %": (100 * sides["ev"]).round(1), "Status": sides["status"]}),
+                                 hide_index=True, width="stretch")
+            with d2:
+                st.markdown("**Goalies**")
+                for side in ("away", "home"):
+                    tri = r[f"{side}_team"]
+                    up = r.get(f"goalie_updated_{side}")
+                    prov = r.get(f"goalie_provider_{side}")
+                    st.markdown(f"- {tri}: {_goalie(r, side)}"
+                                + (f" · {prov}" if isinstance(prov, str) else "")
+                                + (f" · updated {_start_et(up)} ET" if isinstance(up, str) and up else ""))
+                if not inj.empty:
+                    t = inj[inj["team"].isin([r["away_team"], r["home_team"]])]
+                    st.markdown(f"**Injuries (ESPN)** · {len(t)} listed")
+                    if len(t):
+                        st.dataframe(t[["team", "player", "position", "status", "injury"]], hide_index=True,
+                                     width="stretch", height=min(35 * (len(t) + 1) + 3, 250))
+
+
 def _edge_color(v):
     """Green when the model rates the home team / the over higher than the market, red when lower.
     Shading grows with the gap; gaps under 1 point are left plain (noise)."""
@@ -369,6 +443,8 @@ with tab_slate:
     } for _, r in view_df.iterrows()]
     if not rows:
         st.info("No games match the filters. Clear them or press **Reset view**.")
+    elif view == "Cards":
+        render_cards(view_df)
     else:
         table = pd.DataFrame(rows)
         styled = (table.style
@@ -405,10 +481,16 @@ with tab_slate:
         fav = sum(x["Result"].endswith("✓") for x in done)
         st.caption(f":material/sports_score: Finished so far: the pre-game favourite won {fav} of {len(done)}. "
                    "Full grading is on **Game Recaps** once the recap is published.")
-    st.caption("Gap colours: 🟩 model higher than the market (home team / over) · 🟥 lower · darker = bigger. "
-               "They show disagreement, not value. ⚠ = 8+ pt gap, check news. "
-               "Goalies (Daily Faceoff, then ESPN): ✓ confirmed · (likely) · (exp.) expected · (unconf.) · "
-               "(proj.) projected from recent usage · ⚡ the two sources name different goalies.")
+    if view == "Cards":
+        st.caption("Bar and FAIR prices = the blend (market nudged by the model), so FAIR sits close to the posted "
+                   "price by design; EV is at that price after the bookmaker's margin. ◆ PICK only when the "
+                   "top-picks screen passes. ⚠ CHECK NEWS = raw model 8+ pts from the market. Projected score comes "
+                   "from the totals and goal-differential models, which have not beaten the line.")
+    else:
+        st.caption("Gap colours: 🟩 model higher than the market (home team / over) · 🟥 lower · darker = bigger. "
+                   "They show disagreement, not value. ⚠ = 8+ pt gap, check news. "
+                   "Goalies (Daily Faceoff, then ESPN): ✓ confirmed · (likely) · (exp.) expected · (unconf.) · "
+                   "(proj.) projected from recent usage · ⚡ the two sources name different goalies.")
     ws = watch_status(day)
     if ws:
         st.caption(":material/schedule: " + ws)
@@ -560,10 +642,7 @@ with tab_quality:
                 st.write("No prediction log yet. Every run appends to outputs/prediction_log.csv.")
             else:
                 try:
-                    if os.path.join(PKG, "scripts") not in sys.path:
-                        sys.path.insert(0, os.path.join(PKG, "scripts"))
-                    clv = importlib.import_module("clv_report")
-                    d = clv.build(LOG)
+                    d = clv_module().build(LOG)
                     c = d.dropna(subset=["market_home", "close_home"])
                     gaps = c[(c["pred_home_win_prob"] - c["market_home"]).abs() >= 0.04]
                     if gaps.empty:

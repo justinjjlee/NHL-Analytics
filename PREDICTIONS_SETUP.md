@@ -76,6 +76,7 @@ The page screens every priced side on the slate: home and away moneyline, over a
 | Place | What it shows | Source |
 |---|---|---|
 | **Game Recaps** | "Pre-game model vs result" panel. Cards: favourites won, blend vs market log loss, the model's side when it disagreed with the market, over/under lean, biggest upset. Also a game-by-game table and a code-written summary, and one line on each game card | [src/scorecard.py](packages/nhl_model/nhl_model/src/scorecard.py) |
+| **Model Predictions → Cards** | One card per game: projected score (totals + goal-differential models), blend win bar, FAIR price (from the blend) vs the DraftKings price with EV, total with the model's P(over), goalies with status, data timestamps, ◆ PICK only when the top-picks screen passes, ⚠ CHECK NEWS for 8+ pt gaps, and a Details panel (probabilities, pick-screen reasons, goalie sources, injuries). Only DraftKings prices for now; [`book_prices()`](app/exe/game_cards.py) is where other books plug in | [app/exe/game_cards.py](app/exe/game_cards.py) |
 | **Model Predictions** | `Result` and `Total result` columns as games finish (✓ means the favourite won or the over/under lean was right), plus a running "favourite won x of y" | NHL schedule feed, refreshed every 5 minutes |
 | **Agent Zamboni chat** | Answers questions like "who does the model like tonight", "any picks", "how did the model do last night" and "TOR win probability" from the predictions file, the pick screen and the scorecard | [dev/zamboni/model_skill.py](dev/zamboni/model_skill.py) |
 

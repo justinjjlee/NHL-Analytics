@@ -21,8 +21,7 @@ from i18n import t
 st.set_page_config(
     page_title="Rinklytics",
     page_icon="🏒",
-    layout="centered"
-)
+)  # layout is set once below, after st.navigation knows the page
 
 # Add custom CSS for navigation color
 st.markdown("""
@@ -122,6 +121,11 @@ pages = {
     t("nav_action"): [BLOCKING_SHOTS, HIT_IMPACT],
 }
 pg = st.navigation(pages)
+# Layout is decided once per run, here, now that the page is known. (A page calling set_page_config(layout=...)
+# after the centered call above won only on some reruns, so Model Predictions flipped to centered at random.)
+# Model Predictions is wide unless its Settings toggle is off; its keys are versioned by its Reset view epoch.
+_mp_wide = st.session_state.get(f"mp_wide_{st.session_state.get('mp_epoch', 0)}", True)
+st.set_page_config(layout="wide" if pg.url_path == "model-predictions" and _mp_wide else "centered")
 pg.run()
 
 # Footer styling 
