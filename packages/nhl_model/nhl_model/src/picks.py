@@ -98,7 +98,9 @@ def candidates(slate: pd.DataFrame, w_ml: float, w_tot: float, min_ev: float = M
 
 def top_picks(c: pd.DataFrame, n: int = 5) -> pd.DataFrame:
     """Best qualifying side per game, highest EV first, at most n."""
-    q = c[c["qualifies"]].sort_values("ev", ascending=False).drop_duplicates("game_pk")
+    # .loc with an explicit bool mask: on an empty slate "qualifies" is object dtype, and c[mask] would
+    # then be read as a column selection (returning a frame with no columns).
+    q = c.loc[c["qualifies"].astype(bool)].sort_values("ev", ascending=False).drop_duplicates("game_pk")
     return q.head(n).reset_index(drop=True)
 
 
