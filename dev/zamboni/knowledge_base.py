@@ -216,8 +216,8 @@ def get_canonical_knowledge_chunks() -> List[KnowledgeChunk]:
                 "dev/player_team_success/rebuild/",
             ],
             hf_dataset_tables=[
-                "dev/player_team_success/rebuild/data/processed/panel_franchise_season.csv",
-                "dev/player_team_success/rebuild/results/tables/",
+                "dev/player_team_success/rebuild/data/processed/panel_team_season.parquet",
+                "dev/player_team_success/rebuild/deepdive/basics/tables/mtl_chi_regime_identification_2019_2025.csv",
             ],
             formulas_latex=[
                 r"H_{\text{exp}} = -\sum_{k=1}^4 s_{B_k} \ln(s_{B_k}), \quad \sum_{k=1}^4 s_{B_k} = 1, \quad B_1\text{ (0–3 yr)}, B_2\text{ (4–6 yr)}, B_3\text{ (7–9 yr)}, B_4\text{ (10+ yr)}",

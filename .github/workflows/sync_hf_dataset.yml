@@ -24,6 +24,11 @@ on:
         required: false
         default: ''
         type: string
+      bootstrap:
+        description: 'Full rebuild: recompile and upload all seasons via bootstrap_dataset.py'
+        required: false
+        default: false
+        type: boolean
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -51,12 +56,23 @@ jobs:
       - name: Run Hugging Face Dataset Synchronization
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: ${{ vars.HF_DATASET_REPO || (github.repository == 'justinjjlee/NHL-Analytics' && 'jjerlee/nhl-analytics' || '') }}
+          HF_SPACE_REPO: ${{ vars.HF_SPACE_REPO || (github.repository == 'justinjjlee/NHL-Analytics' && 'jjerlee/rinklytics' || '') }}
         run: |
           if [ -z "$HF_TOKEN" ]; then
             echo "Error: HF_TOKEN secret is required but not configured in repository secrets."
             exit 1
           fi
-          CMD="python deploy/huggingface/sync_dataset.py --repo 'jjerlee/nhl-analytics' --target '${{ inputs.target }}'"
+          if [ -z "$HF_DATASET_REPO" ]; then
+            echo "Error: set the HF_DATASET_REPO repository variable (e.g. <user>/nhl-analytics)."
+            exit 1
+          fi
+          if [ "${{ inputs.bootstrap }}" = "true" ]; then
+            echo "Bootstrapping $HF_DATASET_REPO from all seasons in latest/"
+            python deploy/huggingface/bootstrap_dataset.py --repo "$HF_DATASET_REPO"
+            exit $?
+          fi
+          CMD="python deploy/huggingface/sync_dataset.py --repo '$HF_DATASET_REPO' --target '${{ inputs.target }}'"
           if [ "${{ inputs.force }}" = "true" ]; then
             CMD="$CMD --force"
           fi

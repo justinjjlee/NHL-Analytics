@@ -236,7 +236,11 @@ def deploy(repo_id="jjerlee/rinklytics", token=None, wait=True, auto_prune_lfs=T
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Deploy to Hugging Face Space")
-    parser.add_argument("--repo", default="jjerlee/rinklytics", help="Target HF Space repo ID")
+    parser.add_argument(
+        "--repo",
+        default=os.environ.get("HF_SPACE_REPO") or "jjerlee/rinklytics",
+        help="Target HF Space repo ID (default: HF_SPACE_REPO env or jjerlee/rinklytics)",
+    )
     parser.add_argument("--token", default=None, help="Hugging Face access token")
     parser.add_argument("--no-wait", action="store_true", help="Do not wait for build completion")
     parser.add_argument("--prune-lfs", action="store_true", help="Permanently prune obsolete data LFS files and rewrite history")

@@ -197,9 +197,10 @@ for iter_year in iter_years:
                 temp_team = pd.json_normalize(data[iter_team])
                 temp_team['gameid'] = iter_game
                 temp_team['teamloc'] = teamloc
-                # Save team information
-                teamid  = temp_team['id']
-                teamtri = temp_team['abbrev']
+                # Save team information as scalars (NOT 1-row Series from temp_team, which aligns only on
+                # index 0 and leaves 85% of player rows NaN and team shots/hits summed over ~3 players).
+                teamid  = data[iter_team]['id']
+                teamtri = data[iter_team]['abbrev']
 
                 # Append the team stats
                 team_stat_empty.append(temp_team)

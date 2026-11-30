@@ -236,9 +236,11 @@ def evaluate_hockey_guardrail(query: str, lang: str = "EN") -> GuardrailDecision
 
 def clean_zamboni_prose(raw_text: str) -> str:
     """
-    Purifies LLM output by stripping internal chain-of-thought tags (<think>...</think>,
-    <thought>...</thought>) and reasoning preamble artifacts from reasoning models
-    (e.g., Nemotron, Phi-4-mini-reasoning, DeepSeek/Qwen).
+    Purifies LLM output by:
+    1. Stripping internal chain-of-thought tags (<think>...</think>, <thought>...</thought>).
+    2. Converting math-competition boxed notation (`\\boxed{...}`, `\\[ \\boxed{...} \\]`) to clean bold markdown.
+    3. Stripping single-scalar LaTeX math wrappers like `\\(5.77\\)`.
+    4. Deduplicating consecutive identical lines or trailing loop artifacts.
     """
     if not raw_text:
         return ""
@@ -257,6 +259,16 @@ def clean_zamboni_prose(raw_text: str) -> str:
         idx = text.lower().find("<think>")
         text = text[:idx]
 
+    # Convert math contest \boxed{...} notation to clean bold markdown
+    box_block_pat = re.escape(r"\[") + r"\s*" + re.escape(r"\boxed{") + r"([^}]+)}" + r"\s*" + re.escape(r"\]")
+    text = re.sub(box_block_pat, r"**\1**", text)
+    text = re.sub(r"\$\$\s*" + re.escape(r"\boxed{") + r"([^}]+)}\s*\$\$", r"$$\1$$", text)
+    text = re.sub(re.escape(r"\boxed{") + r"([^}]+)}", r"**\1**", text)
+    # Remove any unclosed or leftover \boxed
+    text = re.sub(r"\\boxed\b", "", text)
+    # Clean single-scalar inline LaTeX \( 5.77 \) -> **5.77**
+    text = re.sub(r"\\\(\s*([\d\.\,\+\-]+(?:\s*xG|\s*GSAx|\s*%|\s*goals)?)\s*\\\)", r"**\1**", text)
+
     lines = text.splitlines()
     cleaned_lines: List[str] = []
     skip_prefixes = (
@@ -267,10 +279,52 @@ def clean_zamboni_prose(raw_text: str) -> str:
         "first, let's check",
         "let's analyze the user",
     )
+    prev_stripped = None
     for line in lines:
         s = line.strip().lower()
         if any(s.startswith(p) for p in skip_prefixes):
             continue
+        # Drop consecutive identical non-empty lines (prevents \boxed{5.77} repetitions)
+        if s and s == prev_stripped:
+            continue
+        if s:
+            prev_stripped = s
         cleaned_lines.append(line)
+
+    # Trim any trailing lines that are just lone numbers repeating an earlier statement,
+    # or dangling incomplete trailing fragments (e.g. '4. **Y', '- **', '## 2. Key Met', unclosed formatting)
+    while cleaned_lines:
+        last_s = cleaned_lines[-1].strip()
+        if not last_s:
+            cleaned_lines.pop()
+            continue
+        num_part = re.sub(r"[*$\s]", "", last_s)
+        if num_part and re.match(r"^[+-]?\d+(?:\.\d+)?%?$", num_part):
+            prior_text = "\n".join(cleaned_lines[:-1])
+            if num_part in prior_text:
+                cleaned_lines.pop()
+                continue
+        # Truncated markdown header at the very end
+        if re.match(r"^#{1,6}\s+.*[a-zA-Z0-9]$", last_s) and not re.search(r"[:\.\?\!]$", last_s) and len(cleaned_lines) > 5:
+            cleaned_lines.pop()
+            continue
+        # Truncated bullet or incomplete bold/numbering prefix
+        if (
+            re.match(r"^(?:[-*]|\d+\.)\s*(?:\*\*[^*]*\*\*)?$", last_s)
+            or re.match(r"^(?:[-*]|\d+\.)\s*\*\*[^*]*$", last_s)
+            or last_s in ("- **", "* **", "4. **", "-")
+        ):
+            cleaned_lines.pop()
+            continue
+        # Incomplete sentence cutoff on a trailing short bullet without terminal punctuation
+        if (
+            (last_s.startswith("- ") or last_s.startswith("* ") or re.match(r"^\d+\.\s+", last_s))
+            and not re.search(r"[\.\!\?\)\]\>\|\:\*\`]$", last_s)
+            and len(last_s.split()) <= 8
+            and len(cleaned_lines) > 5
+        ):
+            cleaned_lines.pop()
+            continue
+        break
 
     return "\n".join(cleaned_lines).strip()

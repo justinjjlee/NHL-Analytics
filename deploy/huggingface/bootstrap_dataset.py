@@ -148,8 +148,8 @@ Automated daily GitHub Actions workflows incrementally append and update incomin
 * **Columns:** `game_id`, `season`, `game_date`, `player_id`, `player_name`, `team`, `position`, `sweater_number`, `toi`, `goals`, `assists`, `points`, `plus_minus`, `pim`, `hits`, `sog`, `blocked_shots`, `faceoff_pct`, `saves`, `shots_against`, `save_pct`, `ixg`, `g_minus_ixg`, `hd_shots`, `xga`, `gsax`, `xsave_pct`, `dsave_pct`, `cum_ixg`, `cum_gsax`, `is_season_end`.
 
 #### 4. `data/odds.parquet` (Betting Closing Lines)
-* **Unit of Observation:** Closing market odds per game and country market (`game_id`, `country`, `odds_description`).
-* **Columns:** `game_id`, `country` (`"US"` or `"CAN"`), `game_date`, `home_team`, `away_team`, `odds_description`, `home_odds`, `away_odds`, `betting_partner`, `start_time_utc`, `last_updated_utc`.
+* **Unit of Observation:** Closing market odds per game and country market (`game_id`, `country`, `odds_description`). Markets include `MONEY_LINE_2_WAY`, `MONEY_LINE_3_WAY`, `MONEY_LINE_3_WAY_DRAW`, `PUCK_LINE`, `OVER_UNDER`, and `MONEY_LINE_2_WAY_TNB`.
+* **Columns:** `game_id`, `country` (`"US"` or `"CAN"`), `game_date`, `home_team`, `away_team`, `odds_description`, `home_odds`, `away_odds`, `home_odds_qualifier`, `away_odds_qualifier`, `line`, `is_pregame`, `betting_partner`, `start_time_utc`, `last_updated_utc`.
 
 #### 5. `data/playbyplay.parquet` (Granular Event Microdata Panel)
 * **Unit of Observation:** Granular play-by-play events (`game_id`, `event_id`).
@@ -487,15 +487,65 @@ def build_odds_panel(repo_root: Path, season_year: Optional[int] = None) -> pd.D
 
     combined["game_id"] = pd.to_numeric(combined["game_id"], errors="coerce").fillna(0).astype("int64")
 
-    # Deduplicate preserving distinct country markets (US vs CAN)
+    # Compute/normalize pre-game snapshot fidelity flag and numeric line
+    if "line" in combined.columns:
+        combined["line"] = pd.to_numeric(combined["line"], errors="coerce")
+    else:
+        combined["line"] = pd.NA
+
+    for qcol in ("home_odds_qualifier", "away_odds_qualifier"):
+        if qcol not in combined.columns:
+            combined[qcol] = ""
+        else:
+            combined[qcol] = combined[qcol].fillna("").astype(str)
+
+    ts_start = pd.to_datetime(combined.get("start_time_utc"), utc=True, errors="coerce")
+    ts_upd = pd.to_datetime(combined.get("last_updated_utc"), utc=True, errors="coerce")
+    computed_pregame = (ts_upd <= ts_start) & ts_start.notna() & ts_upd.notna()
+    if "is_pregame" in combined.columns:
+        # Respect explicit boolean where present; fill missing from timestamp comparison
+        existing_pre = combined["is_pregame"].map(
+            lambda v: True if v is True or str(v).lower() == "true" else (False if v is False or str(v).lower() == "false" else None)
+        )
+        combined["is_pregame"] = existing_pre.where(existing_pre.notna(), computed_pregame).astype(bool)
+    else:
+        combined["is_pregame"] = computed_pregame.astype(bool)
+
+    # Sanity guard: NHL pre-game 2-way moneylines never exceed ±1000 (extreme prices are live in-game lines)
+    ml_mask = combined["odds_description"] == "MONEY_LINE_2_WAY"
+    h_abs = pd.to_numeric(combined["home_odds"], errors="coerce").abs()
+    a_abs = pd.to_numeric(combined["away_odds"], errors="coerce").abs()
+    extreme_ml = ml_mask & ((h_abs > 1000) | (a_abs > 1000))
+    if extreme_ml.any():
+        bad_keys = set(
+            zip(combined.loc[extreme_ml, "game_id"], combined.loc[extreme_ml, "country"])
+        )
+        is_bad = pd.Series(
+            [(g, c) in bad_keys for g, c in zip(combined["game_id"], combined["country"])],
+            index=combined.index,
+        )
+        combined.loc[is_bad, "is_pregame"] = False
+
+    # Deduplicate preserving distinct country markets (US vs CAN), prioritizing latest pre-game snapshot
     dedup_cols = ["game_id", "odds_description", "country"]
     if all(c in combined.columns for c in dedup_cols):
-        combined = combined.drop_duplicates(subset=dedup_cols).copy()
+        combined["_sort_pre"] = combined["is_pregame"].astype(int)
+        combined["_sort_ts"] = ts_upd.fillna(pd.Timestamp("1970-01-01", tz="UTC"))
+        combined = (
+            combined.sort_values(
+                by=["game_id", "country", "odds_description", "_sort_pre", "_sort_ts"],
+                ascending=[True, True, True, False, False],
+            )
+            .drop_duplicates(subset=dedup_cols, keep="first")
+            .drop(columns=["_sort_pre", "_sort_ts"])
+            .copy()
+        )
 
     preferred_cols = [
         "game_id", "country", "game_date", "home_team", "away_team",
-        "odds_description", "home_odds", "away_odds", "betting_partner",
-        "start_time_utc", "last_updated_utc"
+        "odds_description", "home_odds", "away_odds",
+        "home_odds_qualifier", "away_odds_qualifier", "line", "is_pregame",
+        "betting_partner", "start_time_utc", "last_updated_utc",
     ]
     actual_cols = [c for c in preferred_cols if c in combined.columns]
     combined = combined[actual_cols].sort_values(by=["game_id", "country", "odds_description"]).reset_index(drop=True)
@@ -1056,7 +1106,11 @@ def _upload_via_api(repo_id: str, token: str, staging_root: Path, is_private: bo
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Bootstrap and upload NHL Analytics panel datasets to Hugging Face.")
-    parser.add_argument("--repo", default="jjerlee/nhl-analytics", help="Target Hugging Face Dataset repo ID (default: jjerlee/nhl-analytics)")
+    parser.add_argument(
+        "--repo",
+        default=os.environ.get("HF_DATASET_REPO") or "jjerlee/nhl-analytics",
+        help="Target Hugging Face Dataset repo ID (default: HF_DATASET_REPO env or jjerlee/nhl-analytics)",
+    )
     parser.add_argument("--token", default=None, help="Hugging Face access token (defaults to HF_TOKEN env variable)")
     parser.add_argument("--staging-dir", default=None, type=Path, help="Custom local staging directory")
     parser.add_argument("--skip-upload", action="store_true", help="Compile tables locally without uploading")

@@ -15,8 +15,9 @@ import numpy as np
 import requests
 import time
 import datetime
-import json 
+import json
 from config import get_betting_dir
+from odds_parse import COLUMNS, dedup_pregame_odds, game_rows
 
 BETTING_DIR = get_betting_dir()
 
@@ -37,111 +38,47 @@ else:
 # For each Canada and United States market
 for iter_country in ['US', 'CA']:
 
-    r = requests.get(url=f'https://api-web.nhle.com/v1/partner-game/{iter_country}/now')
+    r = requests.get(url=f'https://api-web.nhle.com/v1/partner-game/{iter_country}/now', timeout=20)
     data = r.json()
 
     # %% Process data
-    main_df = pd.json_normalize(data['games'])
+    # One row per (game, market): preserves O/U & puck-line qualifiers/lines and splits 3-way Draw.
+    last_updated = data.get("lastUpdatedUTC")
+    partner_name = (data.get("bettingPartner") or {}).get("name")
+    rows = [
+        row
+        for g in data.get("games", [])
+        for row in game_rows(g, last_updated=last_updated, partner=partner_name)
+    ]
 
-    # Run if the data is not empty (main_df is not empty)
-    if not main_df.empty:
-        # Normalize the nested 'odds' for homeTeam
-        home_odds_df = pd.json_normalize(
-            data['games'], record_path=['homeTeam', 'odds'], 
-            meta=[
-                'gameId', 'gameType', 'startTimeUTC', 
-                ['homeTeam', 'id'], ['homeTeam', 'name', 'default'], 
-                ['homeTeam', 'abbrev'], ['homeTeam', 'logo']
-            ],
-            meta_prefix='homeTeam_', record_prefix='home_odds_'
-        )
-        # Keep specific columns
-        home_odds_df = home_odds_df[["homeTeam_gameId", "home_odds_description", "home_odds_value"]]
-        home_odds_df.rename(columns=
-            {
-                "home_odds_description":"odds_description"
-            }, inplace=True
-        )
-
-        # Normalize the nested 'odds' for awayTeam
-        away_odds_df = pd.json_normalize(
-            data['games'], record_path=['awayTeam', 'odds'], 
-            meta=[
-                'gameId', 'gameType', 'startTimeUTC', 
-                ['awayTeam', 'id'], ['awayTeam', 'name', 'default'], 
-                ['awayTeam', 'abbrev'], ['awayTeam', 'logo']
-            ],
-            meta_prefix='awayTeam_', record_prefix='away_odds_'
-        )
-        away_odds_df = away_odds_df[["awayTeam_gameId", "away_odds_description", "away_odds_value"]]
-        away_odds_df.rename(columns=
-            {
-                "awayTeam_gameId":"gameId",
-                "away_odds_description":"odds_description"
-            }, inplace=True
-        )
-
-        # Merge the home and away odds into the main dataframe
-        final_df = pd.merge(
-            main_df, home_odds_df, 
-            left_on='gameId', right_on='homeTeam_gameId', 
-            suffixes=('', '_home')
-            ).merge(
-                away_odds_df, 
-                on = ['gameId', 'odds_description'], 
-                suffixes=('', '_away')
-            )
-
-        # Drop duplicate columns
-        final_df = final_df.loc[:,~final_df.columns.duplicated()]
-
-        # Append additional information
-        final_df["currentOddsDate"] = data["currentOddsDate"]
-        final_df["currentOddsDate"] = data["currentOddsDate"]
-        final_df["lastUpdatedUTC"] = data["lastUpdatedUTC"]
-        final_df["bettingPartner"] = data["bettingPartner"]["name"]
-
-        # Finalize data selection
-        final_df = final_df[[
-            'gameType', 'gameId', 
-            'homeTeam.id', 'homeTeam.abbrev', 
-            'awayTeam.id', 'awayTeam.abbrev',
-            'odds_description',	
-            'home_odds_value', 'away_odds_value',
-            'bettingPartner',
-            'startTimeUTC', 'lastUpdatedUTC'
-        ]]
-
-        # Save data
-        # lower-case column name gameId to gameid
-        final_df.rename(columns={'gameId':'gameid'}, inplace=True)
+    if rows:
+        final_df = pd.DataFrame(rows, columns=COLUMNS)
 
         try:
             # Load existing real-time tracking file
             exist_df = pd.read_csv(f"{BETTING_DIR}/{iter_year}_odds_{iter_country}.csv")
-            # Load json file 
+            # Load json file
             with open(f"{BETTING_DIR}/{iter_year}_odds_{iter_country}.json", "r") as f:
                 exist_json = json.load(f)
-        except: 
+        except Exception:
             # new season starts
-            exist_df = final_df
+            exist_df = pd.DataFrame(columns=COLUMNS)
             exist_json = []
 
-        # Append - dataframe
-        df = pd.concat([exist_df, final_df], axis= 0).reset_index(drop=True)
-        # Append the latest available data and replace the existing record
-        # Sort by gameId and startTimeUTC in descending order and drop duplicates based on gameId, keeping the last (latest) record
-        df = df\
-            .sort_values(by=['gameid', 'lastUpdatedUTC', 'odds_description'], ascending=[True, False, False])\
-                .drop_duplicates(subset=['gameid', 'odds_description', 'bettingPartner'], keep='first')
+        # Append and deduplicate keeping the latest PRE-GAME snapshot (closest to closing line).
+        # Post-puck-drop live snapshots only survive if no pre-game snapshot exists.
+        df = pd.concat([exist_df, final_df], axis=0, ignore_index=True)
+        df = dedup_pregame_odds(df)
 
-        # Append - json
-        for iter_game in data['games']:
-            exist_json.append(iter_game)
+        # Append raw JSON snapshots with snapshot metadata for reproducible future repairs
+        for iter_game in data.get("games", []):
+            stamped_game = dict(iter_game)
+            stamped_game["lastUpdatedUTC"] = last_updated
+            stamped_game["bettingPartner"] = partner_name
+            exist_json.append(stamped_game)
 
         # Save the data
         df.to_csv(f"{BETTING_DIR}/{iter_year}_odds_{iter_country}.csv", index=False)
-        # Save the json data as is
         with open(f"{BETTING_DIR}/{iter_year}_odds_{iter_country}.json", "w") as f:
             json.dump(exist_json, f)
 

@@ -22,7 +22,11 @@ import streamlit as st
 from typing import Dict, List, Optional, Tuple
 
 # ── Endpoint Constants ────────────────────────────────────────────────────────
-HF_DATASET_BASE = "https://huggingface.co/datasets/jjerlee/nhl-analytics/resolve/main"
+HF_DATASET_REPO = os.environ.get("HF_DATASET_REPO") or "jjerlee/nhl-analytics"
+HF_DATASET_BASE = (
+    os.environ.get("RINKLYTICS_DATA_DIR")
+    or f"https://huggingface.co/datasets/{HF_DATASET_REPO}/resolve/main"
+).replace("\\", "/").rstrip("/")
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/justinjjlee/NHL-Analytics/main"
 
 
@@ -147,23 +151,18 @@ def load_scoreboard_box_and_odds() -> Tuple[Optional[pd.DataFrame], Optional[pd.
         box_df = box_df.drop_duplicates(subset=['gameid']).sort_values('date', ascending=False).reset_index(drop=True)
         available_dates = box_df['date'].dt.date.unique()
 
-        # Load odds from Hugging Face
+        # Load odds via shared cached load_full_odds_markets() so data/odds.parquet is only fetched once
         odds_df = None
         try:
-            df_odds = pd.read_parquet(f"{HF_DATASET_BASE}/data/odds.parquet")
+            df_odds = load_full_odds_markets()
             if df_odds is not None and not df_odds.empty:
                 ml_odds = df_odds[df_odds['odds_description'] == 'MONEY_LINE_2_WAY'].copy()
                 if 'country' in ml_odds.columns:
                     ml_odds['country_prio'] = ml_odds['country'].map({'US': 0, 'CAN': 1}).fillna(2)
-                    ml_odds = ml_odds.sort_values(['game_id', 'country_prio']).drop_duplicates(subset=['game_id'])
+                    ml_odds = ml_odds.sort_values(['gameid', 'country_prio']).drop_duplicates(subset=['gameid'])
                 else:
-                    ml_odds = ml_odds.drop_duplicates(subset=['game_id'])
-
-                odds_df = ml_odds.rename(columns={
-                    'game_id': 'gameid',
-                    'home_odds': 'home_odds_value',
-                    'away_odds': 'away_odds_value',
-                })
+                    ml_odds = ml_odds.drop_duplicates(subset=['gameid'])
+                odds_df = ml_odds
         except Exception:
             pass
 
@@ -171,6 +170,79 @@ def load_scoreboard_box_and_odds() -> Tuple[Optional[pd.DataFrame], Optional[pd.
 
     except Exception:
         return _fallback_local()
+
+
+@st.cache_data(max_entries=1, ttl=3600)
+def load_full_odds_markets() -> Optional[pd.DataFrame]:
+    """
+    Loads all betting markets (MONEY_LINE_2_WAY, PUCK_LINE, OVER_UNDER, MONEY_LINE_3_WAY,
+    MONEY_LINE_3_WAY_DRAW) across US & CAN regions with line, qualifier, and is_pregame columns.
+    Primary: Hugging Face data/odds.parquet (when schema includes enriched columns).
+    Fallback: local latest/box/*_odds*.csv.
+    """
+    def _load_local_odds() -> Optional[pd.DataFrame]:
+        box_dir = get_local_path('latest/box')
+        odds_files = sorted(glob.glob(os.path.join(box_dir, '*_odds*.csv')), reverse=True)
+        if not odds_files:
+            return None
+        frames = []
+        for f in odds_files:
+            base = os.path.basename(f)
+            try:
+                tdf = pd.read_csv(f, low_memory=False)
+                if 'gameId' in tdf.columns:
+                    tdf = tdf.rename(columns={'gameId': 'gameid'})
+                tdf['country'] = 'CAN' if '_CA' in base else 'US'
+                frames.append(tdf)
+            except Exception:
+                continue
+        if not frames:
+            return None
+        df = pd.concat(frames, ignore_index=True)
+        df['gameid'] = pd.to_numeric(df['gameid'], errors='coerce')
+        df = df.dropna(subset=['gameid']).copy()
+        df['gameid'] = df['gameid'].astype('int64')
+        for col, default in (
+            ('home_odds_qualifier', ''),
+            ('away_odds_qualifier', ''),
+            ('line', np.nan),
+            ('is_pregame', np.nan),
+        ):
+            if col not in df.columns:
+                df[col] = default
+        return df.drop_duplicates(subset=['gameid', 'country', 'odds_description'], keep='first')
+
+    try:
+        df_hf = pd.read_parquet(f"{HF_DATASET_BASE}/data/odds.parquet")
+        if df_hf is not None and not df_hf.empty:
+            has_enriched = {'line', 'is_pregame', 'home_odds_qualifier'}.issubset(df_hf.columns)
+            if not has_enriched:
+                local_df = _load_local_odds()
+                if local_df is not None and not local_df.empty:
+                    return local_df
+            out = df_hf.rename(columns={
+                'game_id': 'gameid',
+                'home_odds': 'home_odds_value',
+                'away_odds': 'away_odds_value',
+                'betting_partner': 'bettingPartner',
+                'start_time_utc': 'startTimeUTC',
+                'last_updated_utc': 'lastUpdatedUTC',
+            }).copy()
+            if 'country' not in out.columns:
+                out['country'] = 'US'
+            for col, default in (
+                ('home_odds_qualifier', ''),
+                ('away_odds_qualifier', ''),
+                ('line', np.nan),
+                ('is_pregame', np.nan),
+            ):
+                if col not in out.columns:
+                    out[col] = default
+            return out
+    except Exception:
+        pass
+
+    return _load_local_odds()
 
 
 # ── 2. ONGOING: Player Season & Game Data ─────────────────────────────────────

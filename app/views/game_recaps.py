@@ -37,12 +37,62 @@ except ImportError:
     from dev.zamboni.recap_engine import reconcile_slate_and_games_records
 
 try:
-    from exe.data_loader import load_scoreboard_box_and_odds
+    from exe.data_loader import load_scoreboard_box_and_odds, load_full_odds_markets
+    from exe.team_stats import devig_two_way, format_odds_value
 except ImportError:
     try:
-        from app.exe.data_loader import load_scoreboard_box_and_odds
+        from app.exe.data_loader import load_scoreboard_box_and_odds, load_full_odds_markets
+        from app.exe.team_stats import devig_two_way, format_odds_value
     except ImportError:
         load_scoreboard_box_and_odds = None
+        load_full_odds_markets = None
+        devig_two_way = None
+        format_odds_value = None
+
+
+def _build_market_caption(game: dict, full_odds_df: Optional[pd.DataFrame]) -> str:
+    """Format compact pre-game closing market context (ML implied % + O/U outcome) for a recap card."""
+    if full_odds_df is None or full_odds_df.empty or devig_two_way is None or format_odds_value is None:
+        return ""
+    try:
+        gid = int(game.get("game_id"))
+    except (TypeError, ValueError):
+        return ""
+    sub = full_odds_df[full_odds_df["gameid"] == gid]
+    if sub.empty:
+        return ""
+    if "country" in sub.columns and (sub["country"] == "US").any():
+        sub = sub[sub["country"] == "US"]
+
+    parts = []
+    is_pre = None
+    ml = sub[sub["odds_description"] == "MONEY_LINE_2_WAY"]
+    if not ml.empty:
+        r = ml.iloc[0]
+        h_o, a_o = r.get("home_odds_value"), r.get("away_odds_value")
+        is_pre = r.get("is_pregame")
+        hp, ap = devig_two_way(h_o, a_o)
+        if hp is not None and ap is not None:
+            parts.append(
+                f"{game.get('away_team')} {format_odds_value(a_o)} ({ap * 100:.1f}%) @ "
+                f"{game.get('home_team')} {format_odds_value(h_o)} ({hp * 100:.1f}%)"
+            )
+
+    ou = sub[sub["odds_description"] == "OVER_UNDER"]
+    if not ou.empty:
+        line = ou.iloc[0].get("line")
+        if line is not None and not pd.isna(line):
+            try:
+                tot = int(game.get("away_score", 0)) + int(game.get("home_score", 0))
+                res = "Over" if tot > float(line) else ("Under" if tot < float(line) else "Push")
+                parts.append(f"O/U {float(line):g} (Final {tot}, {res})")
+            except (TypeError, ValueError):
+                parts.append(f"O/U {float(line):g}")
+
+    if not parts:
+        return ""
+    lbl = "Pre-Game Closing" if (is_pre is True or str(is_pre).lower() == "true") else "Market Snapshot"
+    return f"  \n**{lbl}:** {' · '.join(parts)}"
 
 
 def format_engine_badge(model_name: str) -> str:
@@ -640,6 +690,8 @@ def render_game_recaps_view():
             return ""
         return str(val).replace("_", " ").title()
 
+    full_odds_df = load_full_odds_markets() if load_full_odds_markets is not None else None
+
     for game in game_records:
         script_key = game.get("game_script_type", "REGULATION")
         badge = script_badges.get(script_key, "Regulation")
@@ -677,11 +729,14 @@ def render_game_recaps_view():
             if away_xg and float(away_xg) > 0:
                 xg_caption = f"  \n**Expected Goals (xG):** {game.get('away_team')} {float(away_xg):.2f} ({float(away_xg_pct):.1f}%) @ {game.get('home_team')} {float(home_xg):.2f} ({float(home_xg_pct):.1f}%)"
 
+            market_caption = _build_market_caption(game, full_odds_df)
+
             st.caption(
                 f"**Game Script:** {badge}  \n"
                 f"**Engine:** {game_engine_badge}  \n"
                 f"**Data Quality:** Reconciled & Audited"
                 f"{xg_caption}"
+                f"{market_caption}"
             )
 
             # Game Narrative Story (with first-mention abbreviations expanded)

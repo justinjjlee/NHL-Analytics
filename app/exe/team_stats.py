@@ -28,13 +28,45 @@ def format_odds_value(odds_val):
         
     return f"+{formatted}" if is_positive else f"-{formatted}"
 
+def american_to_implied_prob(odds_val):
+    """Convert American odds (e.g., -150 or +130) into raw implied probability."""
+    if odds_val is None or pd.isna(odds_val):
+        return None
+    try:
+        v = float(odds_val)
+    except (TypeError, ValueError):
+        return None
+    if v == 0:
+        return None
+    if v < 0:
+        return (-v) / (-v + 100.0)
+    return 100.0 / (v + 100.0)
+
+
+def devig_two_way(home_odds, away_odds):
+    """Return de-vigged (home_prob, away_prob) tuple summing to 1.0, or (None, None)."""
+    ph = american_to_implied_prob(home_odds)
+    pa = american_to_implied_prob(away_odds)
+    if ph is None or pa is None or (ph + pa) <= 0:
+        return None, None
+    total = ph + pa
+    return ph / total, pa / total
+
+
 try:
-    from exe.data_loader import load_scoreboard_box_and_odds as load_hf_scoreboard
+    from exe.data_loader import (
+        load_scoreboard_box_and_odds as load_hf_scoreboard,
+        load_full_odds_markets as load_hf_full_odds,
+    )
 except ImportError:
     try:
-        from data_loader import load_scoreboard_box_and_odds as load_hf_scoreboard
+        from data_loader import (
+            load_scoreboard_box_and_odds as load_hf_scoreboard,
+            load_full_odds_markets as load_hf_full_odds,
+        )
     except ImportError:
         load_hf_scoreboard = None
+        load_hf_full_odds = None
 
 @st.cache_data(max_entries=1, ttl=3600)
 def load_box_scores_and_odds():
@@ -147,139 +179,216 @@ def get_team_logo_url(tricode):
     """
     return f"https://assets.nhle.com/logos/nhl/svg/{tricode}_light.svg"
 
-def create_scoreboard_card(iter_home_team, iter_away_team, home_score, away_score, game_date, game_status, home_odds=None, away_odds=None):
+def create_scoreboard_card(
+    iter_home_team,
+    iter_away_team,
+    home_score,
+    away_score,
+    game_date,
+    game_status,
+    home_odds=None,
+    away_odds=None,
+    market_mode="MONEY_LINE_2_WAY",
+    line=None,
+    home_qualifier="",
+    away_qualifier="",
+    draw_odds=None,
+    is_pregame=None,
+    is_fr=False,
+):
     """
-    Create a smaller styled card for a game scoreboard using Streamlit components
-    Includes odds data when available
+    Create a styled card for a game scoreboard with multi-market odds context
+    (Moneyline + implied win %, Puck Line spread, Over/Under total, or 3-Way Regulation + Draw)
+    and a pre-game vs. in-game snapshot fidelity badge.
     """
     home_logo = get_team_logo_url(iter_home_team)
     away_logo = get_team_logo_url(iter_away_team)
-    
-    # Format date
-    game_date_str = game_date.strftime("%a, %b %d")  # Shorter date format
-    
-    # Create a container with built-in styling
-    with st.container():
-        # Add a lighter border
-        st.markdown("<hr style='margin: 5px 0; border-width: 0.5px'>", unsafe_allow_html=True)
-        
-        # Game date and status - smaller font
-        st.markdown(f"<p style='font-size:11px; margin:2px 0; text-align:center;'>{game_date_str} • {game_status}</p>", unsafe_allow_html=True)
-        
-        # Away team row - more compact
-        col1, col2, col_odds, col_score = st.columns([0.8, 1, 0.8, 0.6])
-        with col1:
-            # Center-align the image with fixed height and proper vertical centering
-            st.markdown(f"""
-                <div style="display: flex; justify-content: center; align-items: center; height: 40px; margin: 0;">
-                    <img src="{away_logo}" width="35" style="vertical-align: middle; margin: auto 0;">
-                </div>
-            """, unsafe_allow_html=True)
-        with col2:
-            st.markdown(f"<p style='text-align:center; font-weight:bold; margin:5px 0;'>{iter_away_team}</p>", unsafe_allow_html=True)
-        has_both_odds = (
-            home_odds is not None and not pd.isna(home_odds) and
-            away_odds is not None and not pd.isna(away_odds)
-        )
-        has_both_scores = (
-            home_score is not None and not pd.isna(home_score) and
-            away_score is not None and not pd.isna(away_score)
+    game_date_str = game_date.strftime("%a, %b %d")
+
+    def _to_float(val):
+        if val is None or pd.isna(val):
+            return None
+        try:
+            return float(val)
+        except (TypeError, ValueError):
+            return None
+
+    home_odds_f = _to_float(home_odds)
+    away_odds_f = _to_float(away_odds)
+    line_f = _to_float(line)
+    draw_odds_f = _to_float(draw_odds)
+
+    has_both_odds = home_odds_f is not None and away_odds_f is not None
+    has_both_scores = (
+        home_score is not None and not pd.isna(home_score)
+        and away_score is not None and not pd.isna(away_score)
+    )
+
+    home_prob, away_prob = (
+        devig_two_way(home_odds_f, away_odds_f)
+        if (market_mode == "MONEY_LINE_2_WAY" and has_both_odds)
+        else (None, None)
+    )
+
+    def _render_odds_cell(val, qual, prob, is_fav):
+        if val is None or pd.isna(val):
+            return
+        odds_str = format_odds_value(val)
+        qual_s = str(qual or "").strip()
+        color_css = "color:#28a745;font-weight:600;" if is_fav else ""
+        if market_mode == "PUCK_LINE" and qual_s:
+            top_txt = f"{qual_s}"
+            sub_txt = odds_str
+        elif market_mode == "OVER_UNDER" and qual_s:
+            top_txt = f"{qual_s}"
+            sub_txt = odds_str
+        elif prob is not None:
+            top_txt = odds_str
+            sub_txt = f"{prob * 100:.0f}%"
+        else:
+            top_txt = odds_str
+            sub_txt = ""
+        sub_html = f"<div style='font-size:10px;color:#6c757d;line-height:1.1;'>{sub_txt}</div>" if sub_txt else ""
+        st.markdown(
+            f"<div style='text-align:center;line-height:1.2;'>"
+            f"<span style='{color_css}font-size:12px;white-space:nowrap;'>{top_txt}</span>"
+            f"{sub_html}</div>",
+            unsafe_allow_html=True,
         )
 
+    with st.container():
+        st.markdown("<hr style='margin: 5px 0; border-width: 0.5px'>", unsafe_allow_html=True)
+        st.markdown(
+            f"<p style='font-size:11px; margin:2px 0; text-align:center;'>{game_date_str} • {game_status}</p>",
+            unsafe_allow_html=True,
+        )
+
+        # Away team row
+        col1, col2, col_odds, col_score = st.columns([0.8, 1, 0.9, 0.6])
+        with col1:
+            st.markdown(
+                f"""<div style="display: flex; justify-content: center; align-items: center; height: 40px; margin: 0;">
+                    <img src="{away_logo}" width="35" style="vertical-align: middle; margin: auto 0;">
+                </div>""",
+                unsafe_allow_html=True,
+            )
+        with col2:
+            st.markdown(f"<p style='text-align:center; font-weight:bold; margin:5px 0;'>{iter_away_team}</p>", unsafe_allow_html=True)
         with col_odds:
-            if away_odds is not None and not pd.isna(away_odds):
-                # Money line 2 - always negative and positive - smaller font
-                odds_str = format_odds_value(away_odds)
-                if has_both_odds and home_odds > away_odds:
-                    st.markdown(f"<div style='text-align:center;'><span style='color:#28a745;font-size:12px;white-space:nowrap;'>{odds_str}</span></div>", unsafe_allow_html=True)
-                else:
-                    st.markdown(f"<div style='text-align:center;'><span style='font-size:12px;white-space:nowrap;'>{odds_str}</span></div>", unsafe_allow_html=True)
+            away_fav = has_both_odds and market_mode in ("MONEY_LINE_2_WAY", "MONEY_LINE_3_WAY") and (home_odds_f > away_odds_f)
+            _render_odds_cell(away_odds_f, away_qualifier, away_prob, away_fav)
         with col_score:
             score_disp = away_score if (away_score is not None and not pd.isna(away_score)) else ""
             if has_both_scores and away_score > home_score:
                 st.markdown(f"<p style='color:#28a745;text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{score_disp}</p>", unsafe_allow_html=True)
             else:
                 st.markdown(f"<p style='text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{score_disp}</p>", unsafe_allow_html=True)
-        
-        # Home team row - more compact
-        col1, col2, col_odds, col_score = st.columns([0.8, 1, 0.8, 0.6])
+
+        # Home team row
+        col1, col2, col_odds, col_score = st.columns([0.8, 1, 0.9, 0.6])
         with col1:
-            # Center-align the image with fixed height and proper vertical centering
-            st.markdown(f"""
-                <div style="display: flex; justify-content: center; align-items: center; height: 40px; margin: 0;">
+            st.markdown(
+                f"""<div style="display: flex; justify-content: center; align-items: center; height: 40px; margin: 0;">
                     <img src="{home_logo}" width="35" style="vertical-align: middle; margin: auto 0;">
-                </div>
-            """, unsafe_allow_html=True)
+                </div>""",
+                unsafe_allow_html=True,
+            )
         with col2:
             st.markdown(f"<p style='text-align:center; font-weight:bold; margin:5px 0;'>{iter_home_team}</p>", unsafe_allow_html=True)
         with col_odds:
-            if home_odds is not None and not pd.isna(home_odds):
-                # Money line 2 - always negative and positive - smaller font
-                odds_str = format_odds_value(home_odds)
-                if has_both_odds and home_odds < away_odds:
-                    st.markdown(f"<div style='text-align:center;'><span style='color:#28a745;font-size:12px;white-space:nowrap;'>{odds_str}</span></div>", unsafe_allow_html=True)
-                else:
-                    st.markdown(f"<div style='text-align:center;'><span style='font-size:12px;white-space:nowrap;'>{odds_str}</span></div>", unsafe_allow_html=True)
+            home_fav = has_both_odds and market_mode in ("MONEY_LINE_2_WAY", "MONEY_LINE_3_WAY") and (home_odds_f < away_odds_f)
+            _render_odds_cell(home_odds_f, home_qualifier, home_prob, home_fav)
         with col_score:
             score_disp = home_score if (home_score is not None and not pd.isna(home_score)) else ""
             if has_both_scores and home_score > away_score:
                 st.markdown(f"<p style='color:#28a745;text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{score_disp}</p>", unsafe_allow_html=True)
             else:
                 st.markdown(f"<p style='text-align:center;font-weight:bold;font-size:16px;margin:5px 0;'>{score_disp}</p>", unsafe_allow_html=True)
-        
-        
+
+        # Compact footer line for market outcome / draw price / pre-game fidelity (EN & FR)
+        footer_parts = []
+        if market_mode == "OVER_UNDER" and line_f is not None:
+            if has_both_scores:
+                tot = home_score + away_score
+                if tot > line_f:
+                    res_lbl = "Plus" if is_fr else "Over"
+                elif tot < line_f:
+                    res_lbl = "Moins" if is_fr else "Under"
+                else:
+                    res_lbl = "Égalité" if is_fr else "Push"
+                footer_parts.append(f"O/U {line_f:g} • Total {tot} ({res_lbl})")
+            else:
+                footer_parts.append(f"O/U {line_f:g}")
+        elif market_mode == "PUCK_LINE" and line_f is not None and has_both_scores:
+            net = (home_score - away_score) + line_f
+            if net == 0:
+                footer_parts.append("Égalité" if is_fr else "Push")
+            else:
+                cov_team = iter_home_team if net > 0 else iter_away_team
+                cov_lbl = "Couvert" if is_fr else "Cover"
+                footer_parts.append(f"{cov_lbl}: {cov_team}")
+        elif market_mode == "MONEY_LINE_3_WAY" and draw_odds_f is not None:
+            draw_lbl = "Nul" if is_fr else "Draw"
+            footer_parts.append(f"{draw_lbl} {format_odds_value(draw_odds_f)}")
+
+        if (has_both_odds or draw_odds_f is not None) and is_pregame is not None and not pd.isna(is_pregame):
+            if bool(is_pregame):
+                footer_parts.append("Avant-match" if is_fr else "Pre-game")
+            else:
+                footer_parts.append("En direct" if is_fr else "In-game")
+
+        if footer_parts:
+            st.markdown(
+                f"<p style='font-size:10px; color:#6c757d; margin:2px 0 0 0; text-align:center;'>"
+                f"{' · '.join(footer_parts)}</p>",
+                unsafe_allow_html=True,
+            )
+
+
 def render_scoreboard():
     """
-    Main function to render the scoreboard interface
+    Main function to render the scoreboard interface with multi-market odds & US/CAN selector.
     """
-    #st.header("Scoreboard")
-    
-    # Load box score and odds data
     box_data, odds_data, available_dates = load_box_scores_and_odds()
-    
+    full_odds = load_hf_full_odds() if load_hf_full_odds is not None else None
+
     if box_data is None or len(available_dates) == 0:
         st.warning("No scoreboard data available. Please check data source.")
         return
-    
-    # Initialize session state for date if not already set
+
     if 'current_date_idx' not in st.session_state or st.session_state.current_date_idx >= len(available_dates) or st.session_state.current_date_idx < 0:
         st.session_state.current_date_idx = 0
-    
-    # Layout for date selector with navigation arrows
-    col_prev, col_date, col_next, col_latest, _ = st.columns([0.5, 2, 0.5, 1.5, 1.5])
-    
-    # Get current selected date
+
+    is_fr = str(st.session_state.get("lang", "EN")).upper() == "FR"
+
+    # Layout for date selector + market & region selectors
+    col_prev, col_date, col_next, col_latest, col_mkt, col_reg = st.columns([0.45, 1.8, 0.45, 1.25, 1.55, 0.95])
+
     current_date = available_dates[st.session_state.current_date_idx]
-    
+
     with col_prev:
         st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
-        # Left arrow goes back in time (older date, higher index)
         if st.button("◀", key="prev_day"):
             if st.session_state.current_date_idx < len(available_dates) - 1:
                 st.session_state.current_date_idx += 1
                 st.rerun()
-    
+
     with col_date:
-        # Create calendar date input
         calendar_date = st.date_input(
-            "Select Date",
+            "Date" if is_fr else "Select Date",
             value=current_date,
             min_value=min(available_dates),
             max_value=max(available_dates),
-            key=f"calendar_date_picker_{st.session_state.current_date_idx}"
+            key=f"calendar_date_picker_{st.session_state.current_date_idx}",
         )
-        
-        # Update index when date is selected from calendar
         if calendar_date != current_date:
-            # Find closest available date (since calendar might select dates without games)
             closest_idx = find_closest_date_idx(available_dates, calendar_date)
             if closest_idx is not None:
                 st.session_state.current_date_idx = closest_idx
                 st.rerun()
-                
+
     with col_next:
         st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
-        # Right arrow goes forward in time (newer date, lower index)
         if st.button("▶", key="next_day"):
             if st.session_state.current_date_idx > 0:
                 st.session_state.current_date_idx -= 1
@@ -287,49 +396,89 @@ def render_scoreboard():
 
     with col_latest:
         st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
-        # Jump to most recent available date
-        if st.button("Latest Game", key="latest_day"):
+        if st.button("Derniers matchs" if is_fr else "Latest Game", key="latest_day"):
             if st.session_state.current_date_idx != 0:
                 st.session_state.current_date_idx = 0
                 st.rerun()
-    
-    # Get the selected date based on current index
+
+    market_options = {
+        "MONEY_LINE_2_WAY": "Ligne d'argent" if is_fr else "Moneyline",
+        "PUCK_LINE": "Écart (±1.5)" if is_fr else "Puck Line (±1.5)",
+        "OVER_UNDER": "Plus / Moins (O/U)" if is_fr else "Over / Under",
+        "MONEY_LINE_3_WAY": "3-Voies (60 min)" if is_fr else "3-Way Regulation",
+    }
+    with col_mkt:
+        selected_market = st.selectbox(
+            "Marché" if is_fr else "Odds Market",
+            options=list(market_options.keys()),
+            format_func=lambda k: market_options[k],
+            key="sb_odds_market",
+        )
+
+    with col_reg:
+        selected_region = st.selectbox(
+            "Région" if is_fr else "Region",
+            options=["US", "CAN"],
+            key="sb_odds_region",
+        )
+
     selected_date = available_dates[st.session_state.current_date_idx]
-    
-    # Filter data for selected date
     daily_games = box_data[box_data['date'].dt.date == selected_date]
-    
+
     if len(daily_games) == 0:
         st.info(f"No games found for {selected_date}")
         return
-    
-    # Create columns to display multiple games per row - now 3 instead of 2
+
+    # Filter full_odds cleanly for the selected market & region (fallback to legacy odds_data for ML)
+    market_df = None
+    draw_df = None
+    if full_odds is not None and not full_odds.empty:
+        reg_df = full_odds[full_odds['country'] == selected_region]
+        if reg_df.empty:
+            reg_df = full_odds
+        market_df = reg_df[reg_df['odds_description'] == selected_market]
+        if selected_market == "MONEY_LINE_3_WAY":
+            draw_df = reg_df[reg_df['odds_description'] == "MONEY_LINE_3_WAY_DRAW"]
+
     cols_per_row = 4
-    
-    # Process each game and create scoreboard cards
+
     for i in range(0, len(daily_games), cols_per_row):
         cols = st.columns(cols_per_row)
-        
+
         for j in range(cols_per_row):
             if i + j < len(daily_games):
                 game = daily_games.iloc[i + j]
                 game_id = game.get('gameid', None)
-                
-                # Get odds data if available
+
                 home_odds = None
                 away_odds = None
-                
-                if odds_data is not None and game_id is not None:
-                    # Find the matching odds row
-                    odds_row = odds_data[odds_data['gameid'] == game_id]
-                    
+                line_val = None
+                home_qual = ""
+                away_qual = ""
+                draw_odds = None
+                is_pregame = None
+
+                if game_id is not None:
+                    odds_row = pd.DataFrame()
+                    if market_df is not None and not market_df.empty:
+                        odds_row = market_df[market_df['gameid'] == game_id]
+                    if odds_row.empty and selected_market == "MONEY_LINE_2_WAY" and odds_data is not None:
+                        odds_row = odds_data[odds_data['gameid'] == game_id]
+
                     if not odds_row.empty:
-                        # Get home and away odds if columns exist
-                        if 'home_odds_value' in odds_row.columns:
-                            home_odds = odds_row['home_odds_value'].values[0]
-                        if 'away_odds_value' in odds_row.columns:
-                            away_odds = odds_row['away_odds_value'].values[0]
-                
+                        r0 = odds_row.iloc[0]
+                        home_odds = r0.get('home_odds_value')
+                        away_odds = r0.get('away_odds_value')
+                        line_val = r0.get('line')
+                        home_qual = r0.get('home_odds_qualifier', '')
+                        away_qual = r0.get('away_odds_qualifier', '')
+                        is_pregame = r0.get('is_pregame')
+
+                    if draw_df is not None and not draw_df.empty:
+                        d_row = draw_df[draw_df['gameid'] == game_id]
+                        if not d_row.empty:
+                            draw_odds = d_row.iloc[0].get('home_odds_value')
+
                 with cols[j]:
                     create_scoreboard_card(
                         iter_home_team=game['tricode_for'],
@@ -339,10 +488,16 @@ def render_scoreboard():
                         game_date=game['date'],
                         game_status=game["period_ending"],
                         home_odds=home_odds,
-                        away_odds=away_odds
+                        away_odds=away_odds,
+                        market_mode=selected_market,
+                        line=line_val,
+                        home_qualifier=home_qual,
+                        away_qualifier=away_qual,
+                        draw_odds=draw_odds,
+                        is_pregame=is_pregame,
+                        is_fr=is_fr,
                     )
             else:
-                # Empty column placeholder to maintain layout
                 with cols[j]:
                     st.write("")
 

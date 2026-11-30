@@ -275,28 +275,50 @@ def sync_player_box(repo_root: Path, repo_id: str, token: Optional[str], season_
     return False
 
 
-def sync_odds(repo_root: Path, repo_id: str, token: Optional[str], season_year: int, staging_dir: Path) -> bool:
-    """Syncs data/odds.parquet preserving US vs CAN market segments."""
+def sync_odds(
+    repo_root: Path,
+    repo_id: str,
+    token: Optional[str],
+    season_year: int,
+    staging_dir: Path,
+    force: bool = False,
+) -> bool:
+    """Syncs data/odds.parquet preserving US vs CAN market segments, qualifiers/lines, and pre-game fidelity."""
     rel_path = "data/odds.parquet"
     df_remote = load_remote_parquet(repo_id, rel_path, token)
-    df_fresh = build_odds_panel(repo_root, season_year=season_year)
+    schema_upgraded = df_remote is None or not {"line", "is_pregame", "home_odds_qualifier"}.issubset(df_remote.columns)
+    rebuild_all = force or schema_upgraded
+
+    df_fresh = build_odds_panel(repo_root, season_year=None if rebuild_all else season_year)
     if df_fresh.empty and df_remote is not None:
         return False
 
-    if df_remote is not None and not df_fresh.empty:
+    if not rebuild_all and df_remote is not None and not df_fresh.empty:
         remote_start_years = df_remote["game_id"].astype(str).str[:4].astype(int)
         df_hist = df_remote[remote_start_years != season_year].copy()
         df_combined = pd.concat([df_hist, df_fresh], ignore_index=True)
-    elif df_remote is not None:
+    elif not rebuild_all and df_remote is not None:
         df_combined = df_remote
     else:
-        df_combined = build_odds_panel(repo_root)
+        df_combined = df_fresh
 
     dedup_cols = ["game_id", "odds_description", "country"]
-    df_updated = df_combined.drop_duplicates(subset=dedup_cols, keep="last")
-    df_updated = df_updated.sort_values(by=["game_id", "country", "odds_description"]).reset_index(drop=True)
+    ts_upd = pd.to_datetime(df_combined.get("last_updated_utc"), utc=True, errors="coerce")
+    pre_flag = df_combined.get("is_pregame", pd.Series(False, index=df_combined.index)).fillna(False).astype(bool)
+    df_combined["_sort_pre"] = pre_flag.astype(int)
+    df_combined["_sort_ts"] = ts_upd.fillna(pd.Timestamp("1970-01-01", tz="UTC"))
+    df_updated = (
+        df_combined.sort_values(
+            by=["game_id", "country", "odds_description", "_sort_pre", "_sort_ts"],
+            ascending=[True, True, True, False, False],
+        )
+        .drop_duplicates(subset=dedup_cols, keep="first")
+        .drop(columns=["_sort_pre", "_sort_ts"])
+        .sort_values(by=["game_id", "country", "odds_description"])
+        .reset_index(drop=True)
+    )
 
-    if has_changed(df_updated, df_remote, dedup_cols, season_year=season_year):
+    if rebuild_all or has_changed(df_updated, df_remote, dedup_cols, season_year=season_year):
         out_path = staging_dir / rel_path
         out_path.parent.mkdir(parents=True, exist_ok=True)
         df_updated.to_parquet(out_path, index=False, compression="snappy")
@@ -733,8 +755,9 @@ def sync_scoreboard_recaps(
         if non_llm_dates:
             try:
                 if token and HF_HUB_AVAILABLE:
-                    HfApi(token=token).restart_space("jjerlee/rinklytics")
-                    print(f"   ⚡ Triggered Hugging Face Space (jjerlee/rinklytics) ZeroGPU worker to upgrade {', '.join(non_llm_dates)} to LLM recaps.")
+                    space_repo = os.environ.get("HF_SPACE_REPO") or "jjerlee/rinklytics"
+                    HfApi(token=token).restart_space(space_repo)
+                    print(f"   ⚡ Triggered Hugging Face Space ({space_repo}) ZeroGPU worker to upgrade {', '.join(non_llm_dates)} to LLM recaps.")
             except Exception as wake_err:
                 print(f"   ℹ️ Note waking Hugging Face Space: {wake_err}")
 
@@ -805,10 +828,10 @@ def run_sync(
         print("\n📰 Processing Scoreboard Recaps...")
         any_modified |= sync_scoreboard_recaps(repo_root, repo_id, resolved_token, active_year, staging_dir)
 
-    # 2. Target: Odds (20:00 UTC pipeline)
+    # 2. Target: Odds (pre-puck-drop closing lines pipeline)
     if target in ("odds", "all"):
         print("\n🎲 Processing Closing Betting Odds Panels...")
-        any_modified |= sync_odds(repo_root, repo_id, resolved_token, active_year, staging_dir)
+        any_modified |= sync_odds(repo_root, repo_id, resolved_token, active_year, staging_dir, force=force)
 
     # 3. Target: Player Season & Game Rolling Aggregates
     if target in ("player", "box", "all"):
@@ -864,7 +887,11 @@ def run_sync(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Synchronize daily NHL Analytics updates to Hugging Face Datasets.")
-    parser.add_argument("--repo", default="jjerlee/nhl-analytics", help="Hugging Face Dataset repo ID (default: jjerlee/nhl-analytics)")
+    parser.add_argument(
+        "--repo",
+        default=os.environ.get("HF_DATASET_REPO") or "jjerlee/nhl-analytics",
+        help="Hugging Face Dataset repo ID (default: HF_DATASET_REPO env or jjerlee/nhl-analytics)",
+    )
     parser.add_argument("--target", choices=["all", "box", "shifts", "recaps", "odds", "player"], default="all", help="Target domain to sync (default: all)")
     parser.add_argument("--season", type=int, default=None, help="Specific season year to process (e.g. 2026)")
     parser.add_argument("--token", default=None, help="Hugging Face access token (defaults to HF_TOKEN env variable)")

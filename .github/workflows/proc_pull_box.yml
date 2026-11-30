@@ -100,10 +100,12 @@ jobs:
     - name: Sync updated game records and statistics to Hugging Face Dataset
       env:
         HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        HF_DATASET_REPO: ${{ vars.HF_DATASET_REPO || (github.repository == 'justinjjlee/NHL-Analytics' && 'jjerlee/nhl-analytics' || '') }}
+        HF_SPACE_REPO: ${{ vars.HF_SPACE_REPO || (github.repository == 'justinjjlee/NHL-Analytics' && 'jjerlee/rinklytics' || '') }}
       run: |
-        if [ -z "$HF_TOKEN" ]; then
-          echo "HF_TOKEN secret not configured, skipping Hugging Face dataset sync."
+        if [ -z "$HF_TOKEN" ] || [ -z "$HF_DATASET_REPO" ]; then
+          echo "HF_TOKEN secret or HF_DATASET_REPO target not configured, skipping Hugging Face dataset sync."
           exit 0
         fi
-        python deploy/huggingface/sync_dataset.py --repo "jjerlee/nhl-analytics" --target box
+        python deploy/huggingface/sync_dataset.py --repo "$HF_DATASET_REPO" --target box
 

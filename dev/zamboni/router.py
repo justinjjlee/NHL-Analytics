@@ -129,7 +129,13 @@ def route_query_decision(query: str) -> RouteDecision:
     if any(k in q_low for k in ("distance", "travel", "map", "arena", "miles", "kilometers", "km", "folium", "voyage", "déplacement", "carte")):
         domains.append("map_travel")
 
-    if any(k in q_low for k in ("scoreboard", "recap", "recaps", "odds", "moneyline", "game script", "comeback", "wire_to_wire", "blowout", "slate", "tableau des scores", "résumé", "résumés")):
+    is_game_query = any(k in q_low for k in (
+        "scoreboard", "recap", "recaps", "odds", "moneyline", "game script", "comeback",
+        "wire_to_wire", "blowout", "slate", "tableau des scores", "résumé", "résumés",
+        "game", "games", "match", "matchs", "played", "yesterday", "tonight", "last night",
+        "score", "scores", "result", "results", "hier", "ce soir", "dernier match", "partie"
+    ))
+    if is_game_query:
         domains.append("scoreboard_recaps")
 
     if any(k in q_low for k in ("rpe", "pythagorean", "rwin_fittedpe", "rpi", "rating percentage index", "pairwise", "pairwise_win", "common opponent", "strength of record", "kpinorm", "kpi_pe", "kpi_pairwise", "hot streak", "win streak", "team season", "standings", "classement")):
@@ -253,9 +259,20 @@ def route_query_decision(query: str) -> RouteDecision:
         pid = DOMAIN_TO_PIPELINE_ID.get(dom)
         if pid and pid not in pipeline_ids:
             pipeline_ids.append(pid)
+
+    # Attach skill_skater_analytics for xg_gsax, but prioritize game telemetry if it is a game/match query
+    has_explicit_skater_signal = (
+        "player_ppi" in domains
+        or any(k in q_low for k in (
+            "skater", "skaters", "player", "players", "patineur", "patineurs",
+            "forward", "defenseman", "caufield", "suzuki", "mcdavid", "matthews",
+            "individual", "ixg", "scorer", "points"
+        ))
+    )
     if "xg_gsax" in domains and intent in ("DATA_QUERY", "HYBRID"):
-        if "skill_skater_analytics" not in pipeline_ids:
-            pipeline_ids.append("skill_skater_analytics")
+        if not is_game_query or has_explicit_skater_signal:
+            if "skill_skater_analytics" not in pipeline_ids:
+                pipeline_ids.append("skill_skater_analytics")
 
     entities = {
         "teams": teams,

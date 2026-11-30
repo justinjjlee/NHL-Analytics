@@ -56,7 +56,7 @@ from dev.zamboni.recap_engine import (  # noqa: E402,F401
 logger = logging.getLogger("NarratorEngine")
 
 DEFAULT_LLM_MODEL = "meta-llama/Llama-3.2-3B-Instruct"
-DEFAULT_LM_STUDIO_URL = "http://127.0.0.1:1234/v1"
+DEFAULT_LM_STUDIO_URL = os.environ.get("ZAMBONI_LLM_URL") or "http://127.0.0.1:1234/v1"
 DEFAULT_HF_SPACE_URL = "https://jjerlee-rinklytics.hf.space"
 DEFAULT_ZEROGPU_MODEL = "nvidia/NVIDIA-Nemotron-3-Nano-4B-FP8"
 

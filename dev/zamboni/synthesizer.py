@@ -41,8 +41,53 @@ from .models import ComputeSkillResult, KnowledgeChunk, TrajectoryTelemetry
 
 logger = logging.getLogger("ZamboniAgent.Synthesizer")
 
-MAX_OBSERVATION_CHARS = 1500
+MAX_OBSERVATION_CHARS = 5000
 MAX_PROJECTED_CHUNKS = 2
+
+_DEC_NUM_RE = re.compile(r"(?<![A-Za-z0-9_.])[-+]?\d+\.\d+%?")
+
+
+def find_unsupported_decimals(draft: str, evidence: str) -> List[str]:
+    """
+    Deterministic numeric grounding check for Pattern 5 Critic:
+    Returns decimal statistics in `draft` (e.g. '5.77', '0.486', '63.4%') that do not appear
+    in `evidence` (allowing ±0.05 rounding tolerance and x100 percent-vs-proportion equivalence).
+    """
+    if not draft or not evidence:
+        return []
+
+    ev_vals: List[float] = []
+    for m in re.findall(r"(?<![A-Za-z0-9_.])[-+]?\d+(?:\.\d+)?", evidence):
+        try:
+            v = abs(float(m))
+            ev_vals.append(v)
+            if 0.0 < v <= 1.0:
+                ev_vals.append(v * 100.0)
+            elif 1.0 < v <= 100.0:
+                ev_vals.append(v / 100.0)
+        except ValueError:
+            continue
+
+    if not ev_vals:
+        return []
+
+    # Strip inline code / file paths / LaTeX block constants like version numbers (v1.0)
+    cleaned = re.sub(r"`[^`]*`", " ", draft)
+    unsupported: List[str] = []
+    for raw in _DEC_NUM_RE.findall(cleaned):
+        num_s = raw.rstrip("%").lstrip("+")
+        try:
+            val = abs(float(num_s))
+        except ValueError:
+            continue
+        # Ignore trivial constants (0.0, 0.5, 1.0, 1.5, 2.0)
+        if val in (0.0, 0.5, 1.0, 1.5, 2.0):
+            continue
+        tol = 0.06 if raw.endswith("%") or val >= 10.0 else 0.015
+        if not any(abs(val - ev) <= tol for ev in ev_vals):
+            if raw not in unsupported:
+                unsupported.append(raw)
+    return unsupported
 
 
 def is_french_language(query: str, lang: str = "EN") -> bool:
@@ -114,7 +159,11 @@ class ZamboniSynthesizer:
             "2. NEVER invent or hallucinate player stats, team records, or formulas. Use ONLY the exact numbers and equations in the Projected Evidence Ledger.\n"
             "3. Always cite the canonical source code file (e.g., `src/data/apinhle/function/procs_xg.py`, `app/exe/player_stats.py`) or Hugging Face dataset table (`jjerlee/nhl-analytics`).\n"
             "4. Include LaTeX mathematical formulas (`$$ ... $$`) when explaining how metrics are calculated.\n"
-            "5. Do NOT output `<think>` tags or internal drafting notes."
+            "5. Do NOT output `<think>` tags or internal drafting notes.\n"
+            "6. NEVER output math contest notation such as `\\boxed{...}` or `\\[ \\boxed{...} \\]`. Present metrics directly in text (e.g., **3.96 xG**).\n"
+            "7. NEVER repeat numbers, tokens, or formulas consecutively at the end of your response.\n"
+            "8. When asked about a specific game or recent match, cite game-level expected goals from `data/games.parquet` or `measurement/box/game_stats.parquet`, NOT individual skater season aggregates.\n"
+            "9. Conclude all bullet points and sections cleanly with complete sentences and proper terminal punctuation. Never leave dangling, truncated, or half-written lines at the end of your response."
         )
 
     def _project_state_for_llm(
@@ -132,7 +181,7 @@ class ZamboniSynthesizer:
             sections.append("=== PROJECTED METHODOLOGY LEDGER ===")
             for ch in chunks[:MAX_PROJECTED_CHUNKS]:
                 formulas = "\n".join(f"  $$ {f} $$" for f in ch.formulas_latex) if ch.formulas_latex else "  (See methodology text)"
-                method_trunc = truncate_observation(ch.methodology_markdown, max_chars=1200)
+                method_trunc = truncate_observation(ch.methodology_markdown, max_chars=2500)
                 sections.append(
                     f"[Reference ID: {ch.chunk_id}] Title: {ch.title}\n"
                     f"Application View: {ch.page_view}\n"
@@ -160,6 +209,7 @@ class ZamboniSynthesizer:
         draft: str,
         chunks: List[KnowledgeChunk],
         compute_results: List[ComputeSkillResult],
+        evidence: str = "",
     ) -> Tuple[bool, Optional[str]]:
         """
         Pattern 5 (Strategic Deterministic Critic):
@@ -175,13 +225,16 @@ class ZamboniSynthesizer:
         if "<think>" in d_low or "</think>" in d_low:
             return False, "Draft contains unstripped <think> scratchpad tags."
 
+        if r"\boxed" in draft:
+            return False, "Draft contains math contest \\boxed{...} notation. Output numbers directly in text or bold markdown."
+
         # Check citation anchor if methodology chunks were provided
         if chunks:
             top_ch = chunks[0]
             cite_candidates = (
                 [os.path.basename(f).lower() for f in top_ch.source_files]
                 + [os.path.basename(t).lower() for t in top_ch.hf_dataset_tables]
-                + ["nhl-analytics", "procs_xg", "procs_boxscore", "player_stats", "rebuild_tracker", "rinklytics"]
+                + ["nhl-analytics", "procs_xg", "procs_boxscore", "player_stats", "rebuild_tracker", "rinklytics", "games.parquet"]
             )
             if not any(c in d_low for c in cite_candidates):
                 return (
@@ -195,7 +248,10 @@ class ZamboniSynthesizer:
             if first_res.records:
                 top_row = first_res.records[0]
                 anchor_candidates = []
-                for key in ("fullName", "team", "franchise_id", "tricode_home", "lastName"):
+                for key in (
+                    "fullName", "team", "franchise_id", "tricode_home", "lastName",
+                    "tricode_for", "tricode_against", "winning_team"
+                ):
                     if key in top_row and top_row[key]:
                         val = str(top_row[key]).strip()
                         anchor_candidates.append(val.lower())
@@ -206,6 +262,15 @@ class ZamboniSynthesizer:
                         False,
                         f"Draft omitted the #1 ground-truth record (`{anchor_candidates[0]}`) from `{first_res.skill_name}`.",
                     )
+
+        # Deterministic numeric grounding check (catches hallucinated decimals not in evidence)
+        if evidence and compute_results:
+            bad_nums = find_unsupported_decimals(draft, evidence)
+            if len(bad_nums) >= 2:
+                return (
+                    False,
+                    f"Draft cited decimal figures not present in the Projected Evidence Ledger: {bad_nums[:5]}. Use ONLY exact values from the Ledger.",
+                )
 
         return True, None
 
@@ -305,6 +370,8 @@ class ZamboniSynthesizer:
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
+            "frequency_penalty": 0.2,
+            "presence_penalty": 0.1,
         }
         try:
             resp = requests.post(url, json=payload, timeout=90)
@@ -353,6 +420,7 @@ class ZamboniSynthesizer:
                     messages=messages,
                     max_tokens=max_tokens,
                     temperature=temperature,
+                    frequency_penalty=0.2,
                 )
                 raw = out.choices[0].message.content
                 cleaned = clean_zamboni_prose(raw)
@@ -445,7 +513,8 @@ class ZamboniSynthesizer:
             return algo_answer, algo_stamp, telemetry
 
         draft_text, model_stamp = llm_res
-        passed, critique = self._verify_zamboni_draft(draft_text, chunks, compute_results)
+        evidence_blob = f"{projected_context}\n{query}"
+        passed, critique = self._verify_zamboni_draft(draft_text, chunks, compute_results, evidence=evidence_blob)
         if passed:
             return draft_text, model_stamp, telemetry
 
@@ -468,7 +537,7 @@ class ZamboniSynthesizer:
         retry_res = self._dispatch_llm(pruned_messages, temperature=RETRY_TEMPERATURE)
         if retry_res is not None:
             retry_text, retry_stamp = retry_res
-            passed_retry, critique_retry = self._verify_zamboni_draft(retry_text, chunks, compute_results)
+            passed_retry, critique_retry = self._verify_zamboni_draft(retry_text, chunks, compute_results, evidence=evidence_blob)
             if passed_retry:
                 telemetry.critic_passed = True
                 return retry_text, retry_stamp, telemetry

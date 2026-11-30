@@ -7,15 +7,19 @@ LM Studio local configuration, rate-limit thresholds, and guardrail parameters.
 
 from __future__ import annotations
 
+import os
 from typing import Dict, Any
 
 # ── Endpoints & Repositories ──────────────────────────────────────────────────
-HF_DATASET_REPO = "jjerlee/nhl-analytics"
-HF_SPACE_REPO = "jjerlee/rinklytics"
-HF_DATASET_BASE = f"https://huggingface.co/datasets/{HF_DATASET_REPO}/resolve/main"
+HF_DATASET_REPO = os.environ.get("HF_DATASET_REPO") or "jjerlee/nhl-analytics"
+HF_SPACE_REPO = os.environ.get("HF_SPACE_REPO") or "jjerlee/rinklytics"
+HF_DATASET_BASE = (
+    os.environ.get("RINKLYTICS_DATA_DIR")
+    or f"https://huggingface.co/datasets/{HF_DATASET_REPO}/resolve/main"
+).replace("\\", "/").rstrip("/")
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/justinjjlee/NHL-Analytics/main"
 
-DEFAULT_LM_STUDIO_URL = "http://127.0.0.1:1234/v1"
+DEFAULT_LM_STUDIO_URL = os.environ.get("ZAMBONI_LLM_URL") or "http://127.0.0.1:1234/v1"
 DEFAULT_ZEROGPU_MODEL = "nvidia/Nemotron-Mini-4B-Instruct"
 DEFAULT_ALGORITHMIC_STAMP = "zamboni-guardrails-v1"
 
@@ -28,7 +32,7 @@ GLOBAL_RATE_LOCK_FILE: str = "/tmp/rinklytics_zamboni_global_rate.lock"
 # ── LLM Synthesis Parameters (Controlled & Bounded) ──────────────────────────
 DEFAULT_TEMPERATURE: float = 0.20
 RETRY_TEMPERATURE: float = 0.10
-MAX_GENERATION_TOKENS: int = 650
+MAX_GENERATION_TOKENS: int = 2200
 
 # ── Agent Personas (Zamboni / Gordie / Zambia) ────────────────────────────────
 AGENT_PERSONAS: Dict[str, Dict[str, Any]] = {

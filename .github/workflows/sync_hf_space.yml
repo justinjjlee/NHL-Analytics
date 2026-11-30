@@ -36,9 +36,10 @@ jobs:
       - name: Deploy to Hugging Face Space
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_REPO: ${{ vars.HF_SPACE_REPO || (github.repository == 'justinjjlee/NHL-Analytics' && 'jjerlee/rinklytics' || '') }}
         run: |
-          if [ -z "$HF_TOKEN" ]; then
-            echo "HF_TOKEN secret not configured, skipping deployment."
+          if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE_REPO" ]; then
+            echo "HF_TOKEN secret or HF_SPACE_REPO target not configured, skipping deployment."
             exit 0
           fi
-          python deploy/huggingface/spaces_rinklytics.py --repo "jjerlee/rinklytics" --no-wait
+          python deploy/huggingface/spaces_rinklytics.py --repo "$HF_SPACE_REPO" --no-wait

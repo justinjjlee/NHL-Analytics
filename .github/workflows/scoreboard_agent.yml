@@ -34,7 +34,13 @@ jobs:
       - name: Run Scoreboard Agent & Sync to Hugging Face
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: ${{ vars.HF_DATASET_REPO || (github.repository == 'justinjjlee/NHL-Analytics' && 'jjerlee/nhl-analytics' || '') }}
+          HF_SPACE_REPO: ${{ vars.HF_SPACE_REPO || (github.repository == 'justinjjlee/NHL-Analytics' && 'jjerlee/rinklytics' || '') }}
         run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$HF_DATASET_REPO" ]; then
+            echo "HF_TOKEN secret or HF_DATASET_REPO target not configured, skipping scoreboard agent sync."
+            exit 0
+          fi
           if [ -n "${{ github.event.inputs.target_date }}" ]; then
             python dev/agent/scoreboard/cli.py --date "${{ github.event.inputs.target_date }}" --record-hf --no-save
           else
