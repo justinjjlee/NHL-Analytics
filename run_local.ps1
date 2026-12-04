@@ -55,6 +55,21 @@ if (-not $NoRefresh) {
         Write-Host "Pulling latest data from your fork (git pull --ff-only) ..."
         git pull --ff-only
         if ($LASTEXITCODE -ne 0) { Write-Warning "git pull failed (local changes or diverged branch); using existing data" }
+        # The Actions bot commits data to main only; on a feature branch, `git pull` never sees it.
+        $branch = (git rev-parse --abbrev-ref HEAD).Trim()
+        if ($branch -ne "main") {
+            Write-Host "On branch '$branch': merging the daily data from origin/main ..."
+            git fetch origin main
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "git fetch origin main failed; using existing data"
+            } else {
+                git merge --no-edit origin/main
+                if ($LASTEXITCODE -ne 0) {
+                    git merge --abort 2>$null
+                    Write-Warning "Merging origin/main into '$branch' failed (conflict or local changes in the way); using existing data. Resolve with: git merge origin/main"
+                }
+            }
+        }
     }
     # Safety net: team files from older pullers had shots/hits summed over ~3 players
     & $Py -W ignore src\data\apinhle\repair_box_team.py

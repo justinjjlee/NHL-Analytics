@@ -318,6 +318,8 @@ df["final"] = df["final"] | df["res_status"].isin(["FINAL", "OFF"])
 P = _import("picks")
 cand = P.candidates(df, w_model, w_tot)
 picks = P.top_picks(cand, 5)
+co = P.callouts(cand, 3)
+n_callouts = sum(len(co[m][k]) for m in co for k in ("favorites", "value"))
 
 # ── Summary line + KPI strip ──────────────────────────────────────────────────────────────────────
 upd = pd.to_datetime(df["odds_updated_utc"].dropna(), utc=True, errors="coerce").dropna()
@@ -343,8 +345,8 @@ with st.container(horizontal=True, wrap=True, gap="small"):
               help="Daily Faceoff + ESPN. The goalie watch rechecks every 30 min until the last puck drop and "
                    "re-runs the slate when a starter changes. Picks need both goalies confirmed.")
 
-tab_slate, tab_picks, tab_inj, tab_quality = st.tabs(
-    ["Slate", f"Top picks ({len(picks)})", f"Injuries{' ⚠' if df['flagged'].any() else ''}", "Model quality"])
+tab_slate, tab_fav, tab_picks, tab_inj, tab_quality = st.tabs(
+    ["Slate", f"Favorites & value ({n_callouts})", f"Top picks ({len(picks)})", f"Injuries{' ⚠' if df['flagged'].any() else ''}", "Model quality"])
 
 # ── Slate ─────────────────────────────────────────────────────────────────────────────────────────
 EDGE_COLS = ["Model − market", "Over: model − market"]
@@ -494,6 +496,55 @@ with tab_slate:
     ws = watch_status(day)
     if ws:
         st.caption(":material/schedule: " + ws)
+
+# ── Favorites & value ─────────────────────────────────────────────────────────────────────────────
+
+
+def _callout_table(t):
+    st.dataframe(pd.DataFrame({
+        "Pick": t["pick"], "Matchup": t["matchup"], "Price": t["price"].map(lambda v: f"{v:+d}"),
+        "Win %": (100 * t["p_blend"]).round(1), "Model edge": (100 * t["model_edge"]).round(1),
+        "Tag": t["tag"].map(P.TAGS)}), hide_index=True, width="stretch",
+        column_config={"Win %": st.column_config.NumberColumn(help="Blend (market nudged by the model)"),
+                       "Model edge": st.column_config.NumberColumn(
+                           format="%+.1f", help="Raw model % minus the price's implied % (margin included)")})
+
+
+with tab_fav:
+    if cand.empty:
+        st.info("No DraftKings prices on this slate, so nothing can be tagged.")
+    else:
+        for col, market, title in zip(st.columns(2), ("Moneyline", "Total"), ("Moneylines", "Game totals")):
+            d = co[market]
+            with col:
+                st.subheader(title)
+                fav_bar = 100 * P.FAV_MIN_PROB[market]
+                st.markdown(f"**⭐ Favorites**: win {fav_bar:.0f}%+ and model edge ≥ {100 * P.FAV_MIN_EDGE:.0f}")
+                if len(d["favorites"]):
+                    _callout_table(d["favorites"])
+                else:
+                    st.caption("None on this slate.")
+                st.markdown(f"**💰 Value**: model edge {100 * P.VALUE_MIN_EDGE:.0f}+ pts")
+                if len(d["value"]):
+                    _callout_table(d["value"])
+                else:
+                    st.caption("None on this slate.")
+                if len(d["avoid"]):
+                    st.caption("Overpriced favorites (likely winners, but the price is worse than the model): "
+                               + ", ".join(f"{r.pick} {r.price:+d} ({100 * r.p_blend:.0f}%, edge "
+                                           f"{100 * r.model_edge:+.1f})" for r in d["avoid"].itertuples()))
+                if len(d["news"]):
+                    st.caption("⚠ Edge too big to trust, check news first: "
+                               + ", ".join(f"{r.pick} ({100 * r.model_edge:+.1f})" for r in d["news"].itertuples()))
+        corr = P.correlated(co)
+        if corr:
+            st.warning("Same game called out on both the moneyline and the total: " + ", ".join(corr)
+                       + ". Those bets move together; size them as one position.", icon=":material/link:")
+        st.caption(
+            "Tags describe a side; they are not the bet screen. **Top picks** is the official rule (EV at the "
+            "price using the blend, confirmed goalies). Model edge uses the raw model, which has not beaten the "
+            "market in backtests (see **Model quality**). Games already final are left out. Thresholds live in "
+            "packages/nhl_model/nhl_model/src/picks.py (FAV_MIN_PROB, FAV_MIN_EDGE, VALUE_MIN_EDGE).")
 
 # ── Top picks ─────────────────────────────────────────────────────────────────────────────────────
 

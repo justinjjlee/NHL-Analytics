@@ -25,8 +25,27 @@ from .evaluate import american_to_decimal
 MIN_EV = 0.02
 FLAG_GAP = 0.08
 CONFIRMED = ("Confirmed", "manual")
+
+# ── Callouts: favorites and value ────────────────────────────────────────────────────────────────
+# Tags describing each side, separate from the bet screen above: a tag never makes a side a pick.
+#   win prob    = the blend (the page's headline number).
+#   model edge  = raw model probability minus the price's implied probability (margin included), the
+#                 usual "model % - implied %". The blend can't be used here: at a 10% / 0% model weight it
+#                 sits on the de-vigged market, so every side's blend edge is about -2% (the margin).
+# Totals are priced near a coin flip, so a 60% total is rare; their favorite bar is lower.
+FAV_MIN_PROB = {"Moneyline": 0.60, "Total": 0.55}
+FAV_MIN_EDGE = 0.0     # a favorite must at least be fairly priced by the model
+VALUE_MIN_EDGE = 0.04  # value = model edge of 4+ pts over the price
+TAGS = {  # tag -> label shown on the page
+    "fav_value": "⭐💰 Favorite + value",
+    "favorite": "⭐ Favorite",
+    "value": "💰 Value",
+    "avoid": "Overpriced favorite",
+    "news": "⚠ Edge too big: check news",
+}
+
 COLUMNS = ["game_pk", "matchup", "market", "pick", "price", "decimal", "p_fair", "p_model", "p_blend",
-           "edge_pts", "ev", "status", "qualifies"]
+           "edge_pts", "ev", "model_edge", "tag", "status", "qualifies"]
 
 
 def _logit(p):
@@ -45,6 +64,53 @@ def _num(r, k):
         return float(v)
     except (TypeError, ValueError):
         return np.nan
+
+
+def tag(market: str, p_win: float, model_edge: float, gap: float, flag_gap: float = FLAG_GAP) -> str:
+    """Callout tag for one side ('' = nothing to call out). See TAGS.
+
+    p_win: blend probability; model_edge: raw model minus implied price; gap: raw model minus de-vigged
+    market (8+ pts usually means missing news, so such an edge is not called value).
+    """
+    fav = p_win >= FAV_MIN_PROB.get(market, FAV_MIN_PROB["Moneyline"])
+    big = model_edge >= VALUE_MIN_EDGE
+    if big and abs(gap) >= flag_gap:
+        return "news"
+    if fav and big:
+        return "fav_value"
+    if fav:
+        return "favorite" if model_edge >= FAV_MIN_EDGE else "avoid"
+    return "value" if big else ""
+
+
+def callouts(c: pd.DataFrame, n: int = 3) -> dict:
+    """{market: {"favorites", "value", "avoid", "news": frame}} for games not yet final, best first.
+
+    favorites: tag favorite or fav_value, by win prob. value: tag value or fav_value, by model edge (a side
+    tagged fav_value appears in both). avoid / news: everything with that tag.
+    """
+    live = c.loc[~c["status"].eq("game already final")] if len(c) else c
+    out = {}
+    for market in ("Moneyline", "Total"):
+        m = live.loc[live["market"].eq(market)] if len(live) else live
+        t = m["tag"] if len(m) else pd.Series(dtype=str)
+        out[market] = {
+            "favorites": m.loc[t.isin(["favorite", "fav_value"])].sort_values("p_blend", ascending=False)
+                          .head(n).reset_index(drop=True),
+            "value": m.loc[t.isin(["value", "fav_value"])].sort_values("model_edge", ascending=False)
+                      .head(n).reset_index(drop=True),
+            "avoid": m.loc[t.eq("avoid")].sort_values("p_blend", ascending=False).reset_index(drop=True),
+            "news": m.loc[t.eq("news")].sort_values("model_edge", ascending=False).reset_index(drop=True),
+        }
+    return out
+
+
+def correlated(co: dict) -> list:
+    """Matchups with a called-out moneyline AND a called-out total: the two bets are not independent."""
+    def games(market):
+        d = co.get(market, {})
+        return {m for k in ("favorites", "value") for m in d.get(k, pd.DataFrame(columns=["matchup"]))["matchup"]}
+    return sorted(games("Moneyline") & games("Total"))
 
 
 def candidates(slate: pd.DataFrame, w_ml: float, w_tot: float, min_ev: float = MIN_EV,
@@ -78,9 +144,11 @@ def candidates(slate: pd.DataFrame, w_ml: float, w_tot: float, min_ev: float = M
                 status = f"EV {100 * ev:+.1f}% below the {100 * min_ev:.0f}% bar"
             else:
                 status = "qualifies"
+            medge = p_model - 1 / dec
             out.append({"game_pk": r["game_pk"], "matchup": matchup, "market": market, "pick": pick,
                         "price": int(price), "decimal": dec, "p_fair": p_fair, "p_model": p_model, "p_blend": pb,
-                        "edge_pts": 100 * (pb - p_fair), "ev": ev, "status": status,
+                        "edge_pts": 100 * (pb - p_fair), "ev": ev, "model_edge": medge,
+                        "tag": tag(market, pb, medge, gap, flag_gap), "status": status,
                         "qualifies": status == "qualifies"})
 
         pm, ph = _num(r, "market_home"), _num(r, "pred_home_win_prob")

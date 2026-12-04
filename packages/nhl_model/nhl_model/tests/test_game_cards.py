@@ -46,3 +46,15 @@ def test_missing_line_and_escaping():
     h = GC.card_html(row(dk_home=float("nan"), dk_away=float("nan"), ou_line=float("nan"),
                          goalie_name_home="<b>x</b>", odds_updated_utc=float("nan")), {})
     assert "NO LINE" in h and "TOTAL" not in h and "<b>x</b>" not in h and "&lt;b&gt;x" in h
+
+
+def test_callout_chips():
+    picks = {(1, "NYR ML"): {"qualifies": False, "ev": -0.02, "tag": "fav_value", "p_blend": 0.62,
+                             "model_edge": 0.05},
+             (1, "CGY ML"): {"qualifies": False, "ev": -0.02, "tag": ""},
+             (1, "Under 5.5"): {"qualifies": False, "ev": -0.02, "tag": "value", "p_blend": 0.47,
+                                "model_edge": 0.045}}
+    h = GC.card_html(row(), picks)
+    assert "FAV + VALUE" in h and "💰 VALUE" in h and "model edge +5.0%" in h
+    assert "OVERPRICED" in GC.card_html(row(), {(1, "NYR ML"): {"qualifies": False, "ev": -0.03, "tag": "avoid"}})
+    assert GC.tag_chip(None) == "" and GC.tag_chip({"tag": "news"}) == ""

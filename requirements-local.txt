@@ -4,7 +4,8 @@ streamlit>=1.45.0
 streamlit-folium==0.23.2
 folium==0.18.0
 pandas>=2.2.3,<3
-numpy
+# numpy 2.5 deprecates unitless timedeltas, which pandas 2.x creates inside pd.Timedelta(days=1).
+numpy<2.5
 scipy
 scikit-learn>=1.5.0
 plotly

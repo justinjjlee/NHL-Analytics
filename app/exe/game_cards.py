@@ -71,6 +71,10 @@ CSS = """
 .gc .badge.pick{background:rgba(34,197,94,.18);color:rgb(22,163,74)}
 .gc .badge.news{background:rgba(245,158,11,.18);color:rgb(217,119,6)}
 .gc .badge.final{background:rgba(128,128,128,.18)}
+.gc .badge.fav{background:rgba(234,179,8,.20);color:rgb(161,98,7)}
+.gc .badge.val{background:rgba(16,185,129,.18);color:rgb(4,120,87)}
+.gc .badge.fav_value{background:rgba(132,204,22,.24);color:rgb(63,98,18)}
+.gc .badge.avoid{background:rgba(239,68,68,.14);color:rgb(185,28,28)}
 .gc .foot{font-size:12px;opacity:.65;padding-top:8px;border-top:1px solid rgba(128,128,128,.18)}
 @media (max-width:640px){.gc .nick{font-size:17px}.gc .score .n{font-size:24px}.gc .team img{width:28px;height:28px}
   .gc .row .k{width:auto}.gc .side.right{margin-left:0}}
@@ -125,6 +129,21 @@ def projected_score(r) -> Tuple[float, float]:
     return total - home, home
 
 
+# Callout chips (tags from src/picks.tag). "news" isn't repeated here: the card already has ⚠ CHECK NEWS.
+TAG_CHIP = {"fav_value": ("fav_value", "⭐💰 FAV + VALUE"), "favorite": ("fav", "⭐ FAVORITE"),
+            "value": ("val", "💰 VALUE"), "avoid": ("avoid", "OVERPRICED")}
+
+
+def tag_chip(cand: Optional[dict]) -> str:
+    """Chip for a side's callout tag, with win % and model edge in the tooltip; '' when untagged."""
+    if not cand or cand.get("tag") not in TAG_CHIP:
+        return ""
+    cls, text = TAG_CHIP[cand["tag"]]
+    tip = (f'Win {100 * cand["p_blend"]:.1f}% (blend) · model edge {100 * cand["model_edge"]:+.1f}% vs the price'
+           if "p_blend" in cand and "model_edge" in cand else "")
+    return f'<span class="badge {cls}" title="{html.escape(tip)}">{text}</span>'
+
+
 def card_html(r, picks: Dict[Tuple[int, str], dict], theme: str = "light", flag_gap: float = 0.08,
               result: str = "", watch_note: str = "") -> str:
     """One game card. picks: {(game_pk, pick label): candidate row} from src/picks.candidates."""
@@ -173,7 +192,7 @@ def card_html(r, picks: Dict[Tuple[int, str], dict], theme: str = "light", flag_
         price = (f'<span class="m">{"DK" if b and b[0] == "DraftKings" else "BEST"}</span> '
                  f'<span class="v">{fmt_price(b[1])}</span>' if b else '<span class="m">NO LINE</span>')
         return (f'<div class="side {align}"><span class="t">{e(tri)}</span><span class="m">FAIR</span>'
-                f'<span class="v">{american(p)}</span>{price}{ev}{badge}</div>')
+                f'<span class="v">{american(p)}</span>{price}{ev}{badge}{tag_chip(cand)}</div>')
 
     news = ""
     if np.isfinite(gap) and abs(gap) >= flag_gap:
@@ -191,6 +210,8 @@ def card_html(r, picks: Dict[Tuple[int, str], dict], theme: str = "light", flag_
             cand = picks.get((int(r["game_pk"]), f"{label} {float(line):g}"))
             badge = (f' <span class="badge pick">◆ PICK · EV {100 * cand["ev"]:+.1f}%</span>'
                      if cand is not None and cand["qualifies"] else "")
+            chip = tag_chip(cand)
+            badge += f" {chip}" if chip else ""
             parts.append(f'<span>{label} {float(line):g} <span class="v">{fmt_price(b[1]) if b else "–"}</span>'
                          f'{" <span class=book>" + e(b[0]) + "</span>" if b else ""}{badge}</span>')
         lean = r.get("p_over_model")

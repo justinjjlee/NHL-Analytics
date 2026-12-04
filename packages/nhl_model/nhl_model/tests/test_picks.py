@@ -50,6 +50,43 @@ def test_required_gap_explains_empty_slates():
     assert P.required_model_gap(0.0) == float("inf")
 
 
+def test_tag_rules():
+    assert P.tag("Moneyline", 0.70, 0.05, 0.03) == "fav_value"
+    assert P.tag("Moneyline", 0.70, 0.01, 0.01) == "favorite"
+    assert P.tag("Moneyline", 0.70, -0.04, -0.03) == "avoid"
+    assert P.tag("Moneyline", 0.45, 0.05, 0.05) == "value"
+    assert P.tag("Moneyline", 0.45, 0.10, 0.09) == "news"  # big edge from a model far off the market
+    assert P.tag("Moneyline", 0.58, 0.01, 0.01) == ""
+    assert P.tag("Total", 0.56, 0.01, 0.01) == "favorite"  # totals use the lower favorite bar
+    assert P.tag("Moneyline", 0.56, 0.01, 0.01) == ""
+
+
+def test_callouts_and_correlation():
+    rows = pd.concat([
+        # CAR big favorite, model edge on the price; over has value too -> correlated
+        slate(game_pk=1, market_home=0.70, pred_home_win_prob=0.76, dk_home=-230, dk_away=190,
+              p_over_market=0.48, p_over_model=0.54, over_odds=105, under_odds=-125),
+        # NYR favorite priced past the model -> avoid
+        slate(game_pk=2, home_team="NYR", away_team="CGY", market_home=0.66, pred_home_win_prob=0.62,
+              dk_home=-205, dk_away=170),
+        # final game is ignored
+        slate(game_pk=3, home_team="BOS", away_team="VAN", market_home=0.72, pred_home_win_prob=0.78,
+              dk_home=-250, dk_away=205, already_final=True),
+    ])
+    c = P.candidates(rows, w_ml=0.1, w_tot=0.0)
+    assert {"model_edge", "tag"} <= set(c.columns)
+    car = c.set_index("pick").loc["CAR ML"]
+    assert car["model_edge"] == pytest.approx(0.76 - 230 / 330) and car["tag"] == "fav_value"
+    co = P.callouts(c)
+    assert list(co["Moneyline"]["favorites"]["pick"]) == ["CAR ML"]
+    assert list(co["Moneyline"]["value"]["pick"]) == ["CAR ML"]
+    assert list(co["Moneyline"]["avoid"]["pick"]) == ["NYR ML"]
+    assert list(co["Total"]["value"]["pick"]) == ["Over 6.5"]
+    assert P.correlated(co) == ["FLA @ CAR"]
+    empty = P.callouts(P.candidates(slate(dk_home=float("nan"), over_odds=float("nan")), 0.1, 0.1))
+    assert all(d[k].empty for d in empty.values() for k in d) and P.correlated(empty) == []
+
+
 def _explainer():
     sys.path.insert(0, str(REPO))
     from dev.zamboni import picks_explainer
