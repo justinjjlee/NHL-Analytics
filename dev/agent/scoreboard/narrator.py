@@ -55,10 +55,10 @@ from dev.zamboni.recap_engine import (  # noqa: E402,F401
 
 logger = logging.getLogger("NarratorEngine")
 
-DEFAULT_LLM_MODEL = "meta-llama/Llama-3.2-3B-Instruct"
+DEFAULT_LLM_MODEL = "Qwen/Qwen2.5-3B-Instruct"
 DEFAULT_LM_STUDIO_URL = os.environ.get("ZAMBONI_LLM_URL") or "http://127.0.0.1:1234/v1"
 DEFAULT_HF_SPACE_URL = "https://jjerlee-rinklytics.hf.space"
-DEFAULT_ZEROGPU_MODEL = "nvidia/NVIDIA-Nemotron-3-Nano-4B-FP8"
+DEFAULT_ZEROGPU_MODEL = "Qwen/Qwen2.5-3B-Instruct"
 
 
 def resolve_zerogpu_model(model_override: Optional[str] = None) -> str:
@@ -68,28 +68,9 @@ def resolve_zerogpu_model(model_override: Optional[str] = None) -> str:
     return discover_model_name(DEFAULT_ZEROGPU_MODEL)
 
 
-def _has_native_mamba_ssm() -> bool:
-    """Checks whether compiled CUDA/Triton mamba_ssm kernels are installed in the current environment."""
-    try:
-        import mamba_ssm.ops.triton.layernorm_gated  # noqa: F401
-        return True
-    except Exception:
-        return False
-
-
 def _resolve_zerogpu_weights_repo(model_id: Optional[str] = None) -> Tuple[str, str]:
-    """Maps configured Space model identifier to a transformers-compatible safetensors checkpoint."""
+    """Maps configured Space model identifier to its transformers safetensors checkpoint."""
     display_model = resolve_zerogpu_model(model_id)
-    low = display_model.lower()
-
-    if "nemotron-3-nano-4b" in low:
-        if _has_native_mamba_ssm():
-            return "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", display_model
-        return "Qwen/Qwen2.5-3B-Instruct", display_model
-
-    if low.endswith("-fp8") and "nemotron" in low:
-        return "Qwen/Qwen2.5-3B-Instruct", display_model
-
     return display_model, display_model
 
 
@@ -233,7 +214,7 @@ def _run_single_generation(
     return tokenizer.decode(gen_tokens, skip_special_tokens=True)
 
 
-@spaces.GPU(duration=120)
+@spaces.GPU(duration=60)
 def _zerogpu_infer(
     messages: list,
     model_id: Optional[str] = None,
@@ -253,7 +234,7 @@ def _zerogpu_infer(
     )
 
 
-@spaces.GPU(duration=120)
+@spaces.GPU(duration=60)
 def _zerogpu_infer_batch(
     batch_messages: list,
     model_id: Optional[str] = None,
@@ -295,6 +276,21 @@ def ensure_zerogpu_startup_report() -> bool:
         return False
 
 
+def _is_zerogpu_unavailable_error(err: Exception) -> bool:
+    """Returns True when ZeroGPU failed due to GPU pool contention/quota rather than missing request context."""
+    msg = str(err).lower()
+    return any(
+        needle in msg
+        for needle in (
+            "no gpu was available",
+            "gpu quota",
+            "zerogpu quota",
+            "exceeded your gpu",
+            "failed to allocate gpu",
+        )
+    )
+
+
 def _call_zerogpu_with_auth(gpu_fn, *args, **kwargs):
     """Invokes a @spaces.GPU function after ensuring startup_report and Gradio auth context."""
     ensure_zerogpu_startup_report()
@@ -303,6 +299,8 @@ def _call_zerogpu_with_auth(gpu_fn, *args, **kwargs):
             return gpu_fn(*args, **kwargs)
         except Exception as first_err:
             err_msg = str(first_err)
+            if _is_zerogpu_unavailable_error(first_err):
+                raise first_err
             hf_token = discover_hf_token()
             if hf_token:
                 try:
@@ -314,7 +312,7 @@ def _call_zerogpu_with_auth(gpu_fn, *args, **kwargs):
                     class _ZeroAuthRequest:
                         pass
 
-                    headers = _ZeroAuthHeaders({"x-ip-token": hf_token, " authorization": f"Bearer {hf_token}"})
+                    headers = _ZeroAuthHeaders({"x-ip-token": hf_token, "authorization": f"Bearer {hf_token}"})
                     headers.__dict__["x-ip-token"] = hf_token
                     req = _ZeroAuthRequest()
                     req.headers = headers
@@ -371,6 +369,8 @@ class NarratorEngine:
         self._inference_client = None
         self._active_lm_studio_model = None
         self.last_zerogpu_error: Optional[str] = None
+        self._zerogpu_unavailable: bool = False
+        self._router_llm_forbidden: bool = False
 
     def _get_inference_client(self) -> Optional[InferenceClient]:
         if self._inference_client is not None:
@@ -641,7 +641,7 @@ class NarratorEngine:
     def populate_games_narratives_zerogpu_batch(
         self,
         games: List[AnalyzedGame],
-        batch_size: int = 4,
+        batch_size: int = 2,
     ) -> bool:
         """Synthesizes narratives for multiple games in batched ZeroGPU allocations."""
         if not games or not self._can_use_zerogpu():
@@ -699,6 +699,10 @@ class NarratorEngine:
             except Exception as e:
                 self.last_zerogpu_error = f"{type(e).__name__}: {e}"
                 logger.warning("ZeroGPU batch chunk failed: %s", e)
+                if _is_zerogpu_unavailable_error(e):
+                    self._zerogpu_unavailable = True
+                    logger.warning("ZeroGPU pool unavailable; short-circuiting remaining ZeroGPU attempts for this slate.")
+                    break
                 for g, msg in zip(chunk_games, chunk_msgs):
                     retry_games.append(g)
                     retry_messages.append(msg)
@@ -981,7 +985,7 @@ class NarratorEngine:
 
         # 2. Remote Hugging Face Space Runtime / ZeroGPU
         if not is_local:
-            if self._can_use_zerogpu():
+            if self._can_use_zerogpu() and not self._zerogpu_unavailable:
                 target_model = resolve_zerogpu_model(self.zerogpu_model_id)
                 try:
                     raw_output = self._generate_game_narrative_with_zerogpu(game, target_model)
@@ -999,6 +1003,8 @@ class NarratorEngine:
                         return retry_n.strip(), f"hf-space/{target_model}"
                 except Exception as e:
                     self.last_zerogpu_error = f"{type(e).__name__}: {e}"
+                    if _is_zerogpu_unavailable_error(e):
+                        self._zerogpu_unavailable = True
                     logger.warning("Space ZeroGPU narrative generation failed: %s", e)
 
             custom_endpoint = self.hf_llm_endpoint or os.environ.get("HF_LLM_URL") or os.environ.get("OPENAI_BASE_URL") or os.environ.get("LLM_BASE_URL")
@@ -1012,7 +1018,7 @@ class NarratorEngine:
                 except Exception as e:
                     logger.warning("Remote endpoint generation failed: %s", e)
 
-            if mode in ("auto", "llm", "router-llm"):
+            if mode == "router-llm" and not self._router_llm_forbidden:
                 client = self._get_inference_client()
                 if client:
                     try:
@@ -1022,6 +1028,22 @@ class NarratorEngine:
                             game.headline = llm_headline
                             return narrative.strip(), self.llm_model_id
                     except Exception as e:
+                        err_low = str(e).lower()
+                        if any(
+                            k in err_low
+                            for k in (
+                                "402",
+                                "403",
+                                "404",
+                                "payment required",
+                                "pre-paid credits",
+                                "forbidden",
+                                "sufficient permissions",
+                                "not supported",
+                                "model_not_supported",
+                            )
+                        ):
+                            self._router_llm_forbidden = True
                         logger.warning("Router LLM inference call failed: %s", e)
 
         # 3. Deterministic Algorithmic Guardrail Engine (by Zamboni)
@@ -1076,7 +1098,7 @@ class NarratorEngine:
 
         # 2. Remote Hugging Face Space Runtime / ZeroGPU
         if not is_local:
-            if self._can_use_zerogpu():
+            if self._can_use_zerogpu() and not self._zerogpu_unavailable:
                 target_model = resolve_zerogpu_model(self.zerogpu_model_id)
                 try:
                     raw_output = self._generate_slate_narrative_with_zerogpu(slate, target_model)
@@ -1094,6 +1116,8 @@ class NarratorEngine:
                         return retry_n.strip(), f"hf-space/{target_model}"
                 except Exception as e:
                     self.last_zerogpu_error = f"{type(e).__name__}: {e}"
+                    if _is_zerogpu_unavailable_error(e):
+                        self._zerogpu_unavailable = True
                     logger.warning("Space ZeroGPU slate generation failed: %s", e)
 
             custom_endpoint = self.hf_llm_endpoint or os.environ.get("HF_LLM_URL") or os.environ.get("OPENAI_BASE_URL") or os.environ.get("LLM_BASE_URL")

@@ -513,7 +513,7 @@ def get_canonical_knowledge_chunks() -> List[KnowledgeChunk]:
                 "2. **Agent Zamboni Architecture (`dev/zamboni/`)**:\n"
                 "   - **Hockey-Only Guardrail**: 3-layer gate rejecting non-hockey queries immediately.\n"
                 "   - **Global HF Rate Limit**: Unlimited locally (`is_local_streamlit() == True`); strictly throttled to **1 response / 1.0 second across all internet users** on Hugging Face Spaces (`is_local_streamlit() == False`).\n"
-                "   - **Compute-First Synthesis**: Executes deterministic DuckDB/Pandas skills over `jjerlee/nhl-analytics` + Hybrid RAG over methodology docs, then synthesizes via local **LM Studio** (`http://127.0.0.1:1234/v1`), cloud **ZeroGPU** (`nvidia/Nemotron-Mini-4B-Instruct`), or `zamboni-guardrails-v1`.\n"
+                "   - **Compute-First Synthesis**: Executes deterministic DuckDB/Pandas skills over `jjerlee/nhl-analytics` + Hybrid RAG over methodology docs, then synthesizes via local **LM Studio** (`http://127.0.0.1:1234/v1`), cloud **ZeroGPU** (`Qwen/Qwen2.5-3B-Instruct`), or `zamboni-guardrails-v1`.\n"
                 "   - **LangGraph & Label Studio Ready**: Built on a 6-node state graph with Label Studio HITL export/import (`label_studio_bridge.py`) to curate golden Q&A pairs in `insights/zamboni/golden_qa.parquet`."
             ),
             keywords=[

@@ -20,7 +20,7 @@ HF_DATASET_BASE = (
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/justinjjlee/NHL-Analytics/main"
 
 DEFAULT_LM_STUDIO_URL = os.environ.get("ZAMBONI_LLM_URL") or "http://127.0.0.1:1234/v1"
-DEFAULT_ZEROGPU_MODEL = "nvidia/Nemotron-Mini-4B-Instruct"
+DEFAULT_ZEROGPU_MODEL = "Qwen/Qwen2.5-3B-Instruct"
 DEFAULT_ALGORITHMIC_STAMP = "zamboni-guardrails-v1"
 
 # ── Global Rate Limiter Configuration (Hugging Face Production) ───────────────

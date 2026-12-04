@@ -392,7 +392,7 @@ class ZamboniSynthesizer:
         temperature: float = DEFAULT_TEMPERATURE,
         max_tokens: int = MAX_GENERATION_TOKENS,
     ) -> Optional[Tuple[str, str]]:
-        """Calls Hugging Face Inference / ZeroGPU model in production when available."""
+        """Calls in-process Hugging Face Space ZeroGPU model in production when available."""
         model_id = discover_model_name(DEFAULT_ZEROGPU_MODEL)
 
         if os.environ.get("SPACES_ZERO_GPU") or os.environ.get("SPACE_ID"):
@@ -409,25 +409,6 @@ class ZamboniSynthesizer:
                     return cleaned, f"hf-space/{model_id}"
             except Exception as e:
                 logger.debug("ZeroGPU inference fallback: %s", e)
-
-        token = discover_hf_token()
-        if token:
-            try:
-                from huggingface_hub import InferenceClient
-                client = InferenceClient(token=token, timeout=25)
-                out = client.chat_completion(
-                    model="meta-llama/Llama-3.2-3B-Instruct",
-                    messages=messages,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    frequency_penalty=0.2,
-                )
-                raw = out.choices[0].message.content
-                cleaned = clean_zamboni_prose(raw)
-                if cleaned:
-                    return cleaned, "hf-inference/meta-llama/Llama-3.2-3B-Instruct"
-            except Exception as e:
-                logger.debug("HF InferenceClient fallback: %s", e)
 
         return None
 
@@ -513,7 +494,7 @@ class ZamboniSynthesizer:
             return algo_answer, algo_stamp, telemetry
 
         draft_text, model_stamp = llm_res
-        evidence_blob = f"{projected_context}\n{query}"
+        evidence_blob = projected_context
         passed, critique = self._verify_zamboni_draft(draft_text, chunks, compute_results, evidence=evidence_blob)
         if passed:
             return draft_text, model_stamp, telemetry
