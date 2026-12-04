@@ -106,7 +106,7 @@ def format_engine_badge(model_name: str) -> str:
         sub = m.replace("hf-space/", "").replace("zerogpu/", "").strip()
         if sub and sub.lower() not in ("rinklytics", "space", "hf-space", "default"):
             return f"Hugging Face Space - Rinklytics ({sub})"
-        active_model = discover_model_name("nvidia/NVIDIA-Nemotron-3-Nano-4B-FP8")
+        active_model = discover_model_name("Qwen/Qwen2.5-3B-Instruct")
         return f"Hugging Face Space - Rinklytics ({active_model})"
     elif "lm-studio" in m_low:
         clean_name = m.replace("lm-studio/", "").strip()
@@ -274,7 +274,7 @@ def run_generation_pipeline(target_date: str, store: HFScoreboardStore, is_local
             import os
             is_space_up, space_name, space_note = agent.narrator.check_hf_space_health()
             if agent.narrator._can_use_zerogpu():
-                active_space_model = discover_model_name(getattr(agent.narrator, "zerogpu_model_id", "nvidia/NVIDIA-Nemotron-3-Nano-4B-FP8"))
+                active_space_model = discover_model_name(getattr(agent.narrator, "zerogpu_model_id", "Qwen/Qwen2.5-3B-Instruct"))
                 st.info(f"⚡ **Hugging Face Space Runtime ({space_name})**: Connected to ZeroGPU. Synthesizing verified recaps via in-process `{active_space_model}`.")
             else:
                 custom_endpoint = (

@@ -1,0 +1,49 @@
+# BuildKit reads <dockerfile>.dockerignore when building with -f deploy/local/Dockerfile
+# Keep build context small so rebuilds don't bloat Docker build cache.
+
+.git
+.gitignore
+.github
+.venv
+venv
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+.DS_Store
+.env
+*.log
+doc/
+docs/
+tests/
+scratch/
+databricks/
+.databricks/
+.vscode/
+*.csv.gz
+
+# Heavy datasets are bind-mounted read-only in deploy/local/docker-compose.yml
+# (and stream from Hugging Face / GitHub raw as fallback when running standalone)
+latest/
+app/data/hit_eda/
+dev/decision_science/
+dev/player/
+dev/player_team_success/

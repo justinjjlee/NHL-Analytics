@@ -26,17 +26,38 @@ Run these commands from the **repository root directory**:
 
 ---
 
-### Option B: Using Docker Compose
+### Option B: Using Docker Compose (Recommended)
 
-From the repository root directory:
+From the repository root directory (rebuilds and cleans up old untagged images & excess build cache):
 ```bash
-docker compose -f deploy/local/docker-compose.yml up -d --build
+docker compose -f deploy/local/docker-compose.yml up -d --build && docker image prune -f && docker builder prune -f --reserved-space=2GB
 ```
 
 To stop:
 ```bash
 docker compose -f deploy/local/docker-compose.yml down
 ```
+
+---
+
+## 🧹 Disk Hygiene & Cache Cleanup
+
+Always pair local rebuilds with image and BuildKit cache pruning to avoid multi-gigabyte storage growth:
+
+* **Standard post-build cleanup** (removes replaced `<none>` images and caps BuildKit cache at 2 GB while keeping `pip install` cached for fast rebuilds):
+  ```bash
+  docker image prune -f && docker builder prune -f --reserved-space=2GB
+  ```
+
+* **Full deep clean** (reclaims all BuildKit cache and dangling images):
+  ```bash
+  docker image prune -f && docker builder prune -af
+  ```
+
+* **Check Docker disk usage:**
+  ```bash
+  docker system df
+  ```
 
 ---
 
@@ -62,10 +83,9 @@ docker compose -f deploy/local/docker-compose.yml down
   docker rm rinklytics-local
   ```
 
-* **Rebuild after making code changes:**
+* **Rebuild after making code changes (with cleanup):**
   ```bash
-  docker build -t rinklytics:local -f deploy/local/Dockerfile .
-  docker run -d --name rinklytics-local -p 1901:1901 rinklytics:local
+  docker compose -f deploy/local/docker-compose.yml up -d --build && docker image prune -f && docker builder prune -f --reserved-space=2GB
   ```
 
 ---
@@ -73,5 +93,6 @@ docker compose -f deploy/local/docker-compose.yml down
 ## ⚙️ Architecture & Configuration Notes
 
 * **Port Mapping (`1901:1901`):** The container configures Streamlit to listen natively on port `1901` (`--server.port=1901`) with external binding (`--server.address=0.0.0.0`).
-* **Optimized Layer Caching:** System dependencies and `requirements.txt` are cached in early Docker layers. Code modifications will rebuild in seconds.
-* **Excluded Data Context:** Large raw play-by-play files (`latest/play/` ~700MB) and development caches are excluded via `.dockerignore`, ensuring the build context transfers quickly.
+* **Lean Runtime Image (~1.0 GB):** Uses `python:3.13-slim` with prebuilt Python wheels (no `build-essential` or `curl` installed; healthcheck uses Python's `urllib.request`).
+* **Optimized Layer Caching:** `requirements.txt` is cached before lightweight source code layers (`app/` last), so code edits rebuild in seconds without invalidating dependency layers.
+* **Excluded Data Context & Read-Only Bind Mounts:** Large analytical datasets (`latest/`, `app/data/hit_eda/`, `dev/decision_science/`, `dev/player/`, `dev/player_team_success/`) along with `.git/` and `.venv/` are excluded via `deploy/local/Dockerfile.dockerignore` (keeping build context ~2 MB) and bind-mounted read-only (`:ro`) by `deploy/local/docker-compose.yml`. When running standalone without Compose, `app/exe/data_loader.py` falls back to Hugging Face Datasets and GitHub raw URLs.

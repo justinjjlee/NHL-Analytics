@@ -12,38 +12,25 @@ ENV PYTHONUNBUFFERED=1 \
 # Set the working directory inside the container
 WORKDIR /workspace
 
-# Install system dependencies needed for native C extensions & healthchecks
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
 # Copy requirements file first to maximize Docker layer caching
 COPY src/requirements/requirements.txt /workspace/requirements.txt
 
-# Install Python packages
+# Install Python packages (all dependencies ship prebuilt wheels; no build-essential needed)
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application code and necessary analytical datasets
-COPY app/ /workspace/app/
+# Copy lightweight application and agent source code (most-frequently edited layer last)
+# Heavy analytical datasets are bind-mounted in docker-compose.yml (with HF/GitHub fallback)
 COPY src/data/apinhle/ /workspace/src/data/apinhle/
-COPY latest/box/ /workspace/latest/box/
-COPY latest/team/ /workspace/latest/team/
-COPY latest/player/ /workspace/latest/player/
-COPY latest/action/ /workspace/latest/action/
 COPY dev/agent/ /workspace/dev/agent/
 COPY dev/zamboni/ /workspace/dev/zamboni/
-COPY dev/player/player_draft/ /workspace/dev/player/player_draft/
-COPY dev/decision_science/impact_of_hits/ /workspace/dev/decision_science/impact_of_hits/
-COPY dev/decision_science/plays_blockingShots/ /workspace/dev/decision_science/plays_blockingShots/
-COPY dev/player_team_success/ /workspace/dev/player_team_success/
+COPY app/ /workspace/app/
 
 # Expose the local testing port
 EXPOSE 1901
 
-# Healthcheck to verify Streamlit server readiness
+# Healthcheck using Python stdlib (avoids installing curl / apt packages)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:1901/_stcore/health || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:1901/_stcore/health', timeout=5)" || exit 1
 
 # Launch the Streamlit application on port 1901
 CMD ["streamlit", "run", "app/app.py", "--server.port=1901", "--server.address=0.0.0.0"]

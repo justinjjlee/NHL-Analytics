@@ -7,7 +7,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set
 
 try:
     from .analyzer import GameAnalyzer, SlateAnalyzer
@@ -35,7 +35,7 @@ class ScoreboardAgent:
         model_mode: str = "auto",
         lm_studio_url: str = "http://127.0.0.1:1234/v1",
         lm_model_id: Optional[str] = None,
-        llm_model_id: str = "meta-llama/Llama-3.2-3B-Instruct",
+        llm_model_id: str = "Qwen/Qwen2.5-3B-Instruct",
         token: Optional[str] = None,
     ):
         self.client = client or NHLScoreboardClient()
@@ -95,12 +95,17 @@ class ScoreboardAgent:
         date_str: Optional[str] = None,
         save_report: bool = False,
         game_narrative_mode: Optional[str] = None,
+        skip_llm_game_ids: Optional[Set[int]] = None,
+        skip_slate_llm: bool = False,
     ) -> AnalyzedSlate:
         """
         Analyze all completed games on a specific date (or the latest completed slate).
+        Games whose IDs are in `skip_llm_game_ids` skip LLM synthesis (useful for partial backfills).
         """
         if not date_str:
             date_str = self.get_latest_date()
+
+        skip_ids: Set[int] = {int(gid) for gid in (skip_llm_game_ids or set())}
 
         logger.info("Fetching slate games for date: %s", date_str)
         score_data = self.client.get_score_slate(date_str)
@@ -117,7 +122,7 @@ class ScoreboardAgent:
         else:
             target_games = completed_games
 
-        logger.info("Analyzing %d games on %s...", len(target_games), date_str)
+        logger.info("Analyzing %d games on %s (skipping LLM for %d already-upgraded games)...", len(target_games), date_str, len(skip_ids))
         analyzed_games: List[AnalyzedGame] = []
 
         effective_mode = game_narrative_mode or self.narrator.model_mode
@@ -141,15 +146,23 @@ class ScoreboardAgent:
                 except Exception as e:
                     logger.error("Error analyzing game %s: %s", game_id, e)
 
-            if analyzed_games:
-                self.narrator.populate_games_narratives_zerogpu_batch(analyzed_games, batch_size=4)
+            games_needing_llm = [g for g in analyzed_games if int(g.game_id) not in skip_ids]
+            if games_needing_llm:
+                self.narrator.populate_games_narratives_zerogpu_batch(games_needing_llm, batch_size=2)
+            for g in analyzed_games:
+                if int(g.game_id) in skip_ids and not getattr(g, "recap_narrative", ""):
+                    narr, stamp = self.narrator.build_game_narrative(g, force_mode="algorithmic")
+                    g.recap_narrative = narr
+                    g.generator_model = stamp
+                    g.full_report_markdown = self.narrator.generate_single_game_markdown(g)
         else:
             for g in target_games:
                 game_id = g.get("id")
                 if not game_id:
                     continue
                 try:
-                    analyzed = self.analyze_game(game_id, save_report=False, force_mode=game_narrative_mode)
+                    per_game_mode = "algorithmic" if int(game_id) in skip_ids else game_narrative_mode
+                    analyzed = self.analyze_game(game_id, save_report=False, force_mode=per_game_mode)
                     analyzed_games.append(analyzed)
                 except Exception as e:
                     logger.error("Error analyzing game %s: %s", game_id, e)
@@ -158,7 +171,8 @@ class ScoreboardAgent:
         slate_analyzer = SlateAnalyzer(date_str, analyzed_games)
         slate = slate_analyzer.analyze()
 
-        slate_narrative, slate_model = self.narrator.build_slate_narrative(slate, force_mode=game_narrative_mode)
+        slate_mode = "algorithmic" if skip_slate_llm else game_narrative_mode
+        slate_narrative, slate_model = self.narrator.build_slate_narrative(slate, force_mode=slate_mode)
         slate.executive_summary = slate_narrative
         slate.generator_model = slate_model
 

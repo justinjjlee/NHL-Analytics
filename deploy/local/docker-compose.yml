@@ -19,4 +19,13 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ~/.cache/rinklytics:/root/.cache/rinklytics
+      - ../../latest/box:/workspace/latest/box:ro
+      - ../../latest/team:/workspace/latest/team:ro
+      - ../../latest/player:/workspace/latest/player:ro
+      - ../../latest/action:/workspace/latest/action:ro
+      - ../../app/data/hit_eda:/workspace/app/data/hit_eda:ro
+      - ../../dev/player/player_draft:/workspace/dev/player/player_draft:ro
+      - ../../dev/decision_science/impact_of_hits:/workspace/dev/decision_science/impact_of_hits:ro
+      - ../../dev/decision_science/plays_blockingShots:/workspace/dev/decision_science/plays_blockingShots:ro
+      - ../../dev/player_team_success:/workspace/dev/player_team_success:ro
     restart: unless-stopped

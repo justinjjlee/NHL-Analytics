@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -34,9 +35,10 @@ logging.basicConfig(
 logger = logging.getLogger("SpaceLauncher")
 
 
-def _discover_recent_completed_dates(limit: int = 2) -> list[str]:
-    """Finds the most recent completed game dates from remote Hugging Face dataset, local box CSVs, or the NHL API."""
+def _discover_recent_completed_dates(lookback_days: int = 30, limit: int = 35) -> list[str]:
+    """Finds completed game dates within the past `lookback_days` from HF dataset, local box CSVs, or NHL API."""
     dates: list[str] = []
+    cutoff_str = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
 
     # 1. Primary: Discover completed dates from Hugging Face dataset (or optional local RINKLYTICS_DATA_DIR)
     try:
@@ -48,9 +50,11 @@ def _discover_recent_completed_dates(limit: int = 2) -> list[str]:
         df = pd.read_parquet(url, columns=["date"])
         if not df.empty and "date" in df.columns:
             found = sorted(pd.to_datetime(df["date"]).dt.strftime("%Y-%m-%d").dropna().unique().tolist(), reverse=True)
-            for d in found[:limit]:
-                if d not in dates:
+            for d in found:
+                if d >= cutoff_str and d not in dates:
                     dates.append(d)
+                if len(dates) >= limit:
+                    break
     except Exception:
         pass
 
@@ -65,7 +69,7 @@ def _discover_recent_completed_dates(limit: int = 2) -> list[str]:
                     if d_col and not df.empty:
                         found = sorted(pd.to_datetime(df[d_col]).dt.strftime("%Y-%m-%d").dropna().unique().tolist(), reverse=True)
                         for d in found:
-                            if d not in dates:
+                            if d >= cutoff_str and d not in dates:
                                 dates.append(d)
                     if len(dates) >= limit:
                         break
@@ -76,7 +80,7 @@ def _discover_recent_completed_dates(limit: int = 2) -> list[str]:
     try:
         from dev.agent.scoreboard.agent import ScoreboardAgent
         api_latest = ScoreboardAgent().get_latest_date()
-        if api_latest and api_latest not in dates:
+        if api_latest and api_latest >= cutoff_str and api_latest not in dates:
             dates.insert(0, api_latest)
     except Exception:
         pass
@@ -106,31 +110,41 @@ def _space_auto_synthesis_worker():
 
             store = HFScoreboardStore()
             store._load_tables(refresh_remote=True)
-            recent_dates = _discover_recent_completed_dates(limit=2)
+            lookback_days = int(os.environ.get("SPACE_BACKFILL_DAYS", "30"))
+            cutoff_str = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+            recent_dates = _discover_recent_completed_dates(lookback_days=lookback_days, limit=35)
+            # Also include any already-recorded dates in the past lookback_days that still have guardrail recaps
+            if store._slate_recaps_df is not None and not store._slate_recaps_df.empty:
+                for d in store._slate_recaps_df["game_date"].astype(str).unique():
+                    if d >= cutoff_str and d not in recent_dates:
+                        recent_dates.append(d)
+            recent_dates.sort(reverse=True)
             lock_file = store.local_dir / ".synthesis.lock"
 
             for target_date in recent_dates:
                 store._load_tables(refresh_remote=True)
                 slate_is_llm = store.is_slate_llm_generated(target_date)
                 existing_games = store.get_games_for_date(target_date)
-                games_are_llm = bool(
-                    existing_games
-                    and all(
-                        get_model_priority(g.get("generator_model")) >= 2
-                        and str(g.get("headline", "")).strip().lower() not in ("", "headline", "headline:", "title", "title:")
-                        and len(str(g.get("narrative_recap", "")).strip()) >= 1100
-                        for g in existing_games
-                    )
-                )
+                already_llm_game_ids = {
+                    int(g["game_id"])
+                    for g in existing_games
+                    if g.get("game_id") is not None
+                    and get_model_priority(g.get("generator_model")) >= 2
+                    and str(g.get("headline", "")).strip().lower() not in ("", "headline", "headline:", "title", "title:")
+                    and len(str(g.get("narrative_recap", "")).strip()) >= 1100
+                }
+                games_are_llm = bool(existing_games and len(already_llm_game_ids) == len(existing_games))
 
                 if slate_is_llm and games_are_llm:
                     logger.info("Date %s already has verified Tier-2 LLM recaps (%s). Skipping.", target_date, store.get_slate_generator_model(target_date))
                     continue
 
                 logger.info(
-                    "Auto-synthesizing ZeroGPU LLM recaps for %s (current model: %s)...",
+                    "Auto-synthesizing ZeroGPU LLM recaps for %s (current slate: %s, already-LLM games: %d/%d)...",
                     target_date,
                     store.get_slate_generator_model(target_date) or "unrecorded",
+                    len(already_llm_game_ids),
+                    len(existing_games),
                 )
                 try:
                     lock_file.write_text(
@@ -142,26 +156,62 @@ def _space_auto_synthesis_worker():
 
                 try:
                     agent = ScoreboardAgent(model_mode="auto")
-                    slate = agent.analyze_slate(target_date, save_report=False, game_narrative_mode="auto")
+                    slate = agent.analyze_slate(
+                        target_date,
+                        save_report=False,
+                        game_narrative_mode="auto",
+                        skip_llm_game_ids=already_llm_game_ids,
+                        skip_slate_llm=slate_is_llm,
+                    )
                     if slate and slate.games:
                         slate_model = getattr(slate, "generator_model", "algorithmic-guardrails-v1")
-                        # Determine highest priority game model achieved across the slate
-                        game_models = [getattr(g, "generator_model", "algorithmic-guardrails-v1") for g in slate.games]
+                        target_games_for_record = [
+                            g for g in slate.games if int(g.game_id) not in already_llm_game_ids
+                        ]
+                        game_models = [
+                            getattr(g, "generator_model", "algorithmic-guardrails-v1")
+                            for g in (target_games_for_record or slate.games)
+                        ]
                         best_game_model = max(game_models, key=get_model_priority) if game_models else slate_model
-                        is_tier2 = get_model_priority(best_game_model) >= 2
+                        slate_is_tier2 = (not slate_is_llm) and get_model_priority(slate_model) >= 2
+                        games_is_tier2 = bool(target_games_for_record) and get_model_priority(best_game_model) >= 2
 
                         store._load_tables(refresh_remote=True)
-                        store.record_slate(slate, generator_model=slate_model, force=is_tier2)
-                        store.record_games(slate.games, generator_model=best_game_model, force=is_tier2)
+                        slate_exists = store.is_slate_recorded(target_date)
+                        games_exist = bool(store.get_games_for_date(target_date))
 
+                        if not slate_is_tier2 and not games_is_tier2 and slate_exists and games_exist:
+                            logger.info(
+                                "ZeroGPU/LLM synthesis unavailable for %s (fell back to %s); preserving existing recorded recaps without committing.",
+                                target_date,
+                                best_game_model,
+                            )
+                            if getattr(agent.narrator, "_zerogpu_unavailable", False):
+                                logger.info("Stopping remaining backfill dates for this cycle while ZeroGPU pool is unavailable.")
+                                break
+                            continue
 
-                        if store.token:
+                        wrote_any = False
+                        if slate_is_tier2 or not slate_exists:
+                            store.record_slate(slate, generator_model=slate_model, force=slate_is_tier2)
+                            wrote_any = True
+                        if (games_is_tier2 and target_games_for_record) or not games_exist:
+                            # force=False ensures existing Tier-2 LLM games are never overwritten by algorithmic fallbacks
+                            games_to_write = target_games_for_record if games_exist else slate.games
+                            store.record_games(games_to_write, generator_model=best_game_model, force=False)
+                            wrote_any = True
+
+                        if wrote_any and store.token:
                             sync_res = store.sync_to_huggingface(
                                 commit_message=f"Auto-synthesize ZeroGPU LLM recaps for {target_date} ({best_game_model})"
                             )
                             logger.info("Synced %s recaps to Hugging Face dataset: %s", target_date, sync_res)
                             # Purge local temporary cache tables after successful sync
                             store.clear_local_cache()
+
+                        if getattr(agent.narrator, "_zerogpu_unavailable", False):
+                            logger.info("Stopping remaining backfill dates for this cycle while ZeroGPU pool is unavailable.")
+                            break
                 finally:
                     try:
                         if lock_file.exists():
