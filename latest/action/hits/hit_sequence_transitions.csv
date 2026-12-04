@@ -3934,15 +3934,15 @@ season,from_step,to_step,hit_zone,source_node,target_node,count
 20262027,1,2,N,Other,Stoppage,29
 20262027,1,2,N,Shot Attempt,Other,16
 20262027,1,2,N,Possession Change,Goal,15
-20262027,1,2,N,Physical Battle,Goal,11
 20262027,1,2,N,Possession Change,Other,11
+20262027,1,2,N,Physical Battle,Goal,11
 20262027,1,2,N,Physical Battle,Other,10
 20262027,1,2,N,Other,Shot Attempt,6
 20262027,1,2,N,Stoppage,Other,4
 20262027,1,2,N,Other,Physical Battle,3
-20262027,1,2,N,Other,Possession Change,1
-20262027,1,2,N,Stoppage,Possession Change,1
 20262027,1,2,N,Stoppage,Goal,1
+20262027,1,2,N,Stoppage,Possession Change,1
+20262027,1,2,N,Other,Possession Change,1
 20262027,1,2,O,Stoppage,Stoppage,1423
 20262027,1,2,O,Shot Attempt,Shot Attempt,1382
 20262027,1,2,O,Shot Attempt,Stoppage,1071
@@ -4023,8 +4023,8 @@ season,from_step,to_step,hit_zone,source_node,target_node,count
 20262027,2,3,D,Goal,Stoppage,157
 20262027,2,3,D,Stoppage,Possession Change,149
 20262027,2,3,D,Possession Change,Stoppage,138
-20262027,2,3,D,Other,Stoppage,62
 20262027,2,3,D,Shot Attempt,Goal,62
+20262027,2,3,D,Other,Stoppage,62
 20262027,2,3,D,Shot Attempt,Other,30
 20262027,2,3,D,Possession Change,Goal,27
 20262027,2,3,D,Stoppage,Goal,27
@@ -4052,8 +4052,8 @@ season,from_step,to_step,hit_zone,source_node,target_node,count
 20262027,2,3,N,Stoppage,Possession Change,82
 20262027,2,3,N,Possession Change,Possession Change,79
 20262027,2,3,N,Physical Battle,Stoppage,78
-20262027,2,3,N,Goal,Stoppage,57
 20262027,2,3,N,Possession Change,Stoppage,57
+20262027,2,3,N,Goal,Stoppage,57
 20262027,2,3,N,Other,Stoppage,26
 20262027,2,3,N,Stoppage,Goal,20
 20262027,2,3,N,Shot Attempt,Goal,20
@@ -4086,15 +4086,15 @@ season,from_step,to_step,hit_zone,source_node,target_node,count
 20262027,2,3,O,Shot Attempt,Goal,74
 20262027,2,3,O,Other,Stoppage,61
 20262027,2,3,O,Shot Attempt,Other,39
-20262027,2,3,O,Stoppage,Goal,27
 20262027,2,3,O,Stoppage,Other,27
+20262027,2,3,O,Stoppage,Goal,27
 20262027,2,3,O,Possession Change,Goal,25
 20262027,2,3,O,Physical Battle,Goal,23
 20262027,2,3,O,Other,Shot Attempt,21
-20262027,2,3,O,Physical Battle,Other,13
 20262027,2,3,O,Possession Change,Other,13
-20262027,2,3,O,Other,Physical Battle,3
+20262027,2,3,O,Physical Battle,Other,13
 20262027,2,3,O,Other,Possession Change,3
+20262027,2,3,O,Other,Physical Battle,3
 20262027,2,3,O,Goal,Physical Battle,2
 20262027,2,3,O,Other,Goal,1
 20262027,2,22,D,Shot Attempt,Opponent,1523
@@ -4157,14 +4157,14 @@ season,from_step,to_step,hit_zone,source_node,target_node,count
 20262027,3,4,D,Physical Battle,Goal,21
 20262027,3,4,D,Stoppage,Other,16
 20262027,3,4,D,Physical Battle,Other,14
-20262027,3,4,D,Possession Change,Goal,12
 20262027,3,4,D,Other,Shot Attempt,12
+20262027,3,4,D,Possession Change,Goal,12
 20262027,3,4,D,Other,Possession Change,5
 20262027,3,4,D,Possession Change,Other,5
 20262027,3,4,D,Other,Physical Battle,3
 20262027,3,4,D,Goal,Shot Attempt,2
-20262027,3,4,D,Goal,Possession Change,1
 20262027,3,4,D,Goal,Physical Battle,1
+20262027,3,4,D,Goal,Possession Change,1
 20262027,3,4,N,Stoppage,Stoppage,647
 20262027,3,4,N,Shot Attempt,Shot Attempt,353
 20262027,3,4,N,Shot Attempt,Stoppage,289
@@ -4188,14 +4188,14 @@ season,from_step,to_step,hit_zone,source_node,target_node,count
 20262027,3,4,N,Stoppage,Goal,10
 20262027,3,4,N,Possession Change,Goal,9
 20262027,3,4,N,Other,Shot Attempt,7
-20262027,3,4,N,Physical Battle,Other,6
 20262027,3,4,N,Physical Battle,Goal,6
+20262027,3,4,N,Physical Battle,Other,6
 20262027,3,4,N,Possession Change,Other,5
 20262027,3,4,N,Stoppage,Other,4
 20262027,3,4,N,Other,Goal,2
+20262027,3,4,N,Goal,Shot Attempt,1
 20262027,3,4,N,Other,Possession Change,1
 20262027,3,4,N,Goal,Physical Battle,1
-20262027,3,4,N,Goal,Shot Attempt,1
 20262027,3,4,O,Stoppage,Stoppage,1958
 20262027,3,4,O,Shot Attempt,Shot Attempt,1201
 20262027,3,4,O,Shot Attempt,Stoppage,888
@@ -4225,9 +4225,9 @@ season,from_step,to_step,hit_zone,source_node,target_node,count
 20262027,3,4,O,Physical Battle,Other,11
 20262027,3,4,O,Other,Physical Battle,4
 20262027,3,4,O,Other,Possession Change,2
+20262027,3,4,O,Goal,Physical Battle,1
 20262027,3,4,O,Goal,Possession Change,1
 20262027,3,4,O,Other,Other,1
-20262027,3,4,O,Goal,Physical Battle,1
 ALL,0,1,D,D,Goal,3229
 ALL,0,1,D,D,Other,1819
 ALL,0,1,D,D,Physical Battle,67999
