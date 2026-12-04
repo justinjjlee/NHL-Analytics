@@ -112,8 +112,8 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,N,1,Hitting Team,Stoppage,stoppage,219,13.71,7.058
 20262027,N,1,Opponent,Stoppage,stoppage,206,12.71,6.639
 20262027,N,1,Opponent,Shot Attempt,blocked-shot,182,16.43,5.865
-20262027,N,1,Opponent,Shot Attempt,missed-shot,137,16.18,4.415
 20262027,N,1,Hitting Team,Shot Attempt,blocked-shot,137,21.96,4.415
+20262027,N,1,Opponent,Shot Attempt,missed-shot,137,16.18,4.415
 20262027,N,1,Hitting Team,Shot Attempt,missed-shot,127,19.61,4.093
 20262027,N,1,Hitting Team,Possession Change,takeaway,70,13.46,2.256
 20262027,N,1,Opponent,Possession Change,takeaway,56,13.5,1.805
@@ -124,8 +124,8 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,N,1,Hitting Team,Goal,goal,19,23.21,0.612
 20262027,N,1,Hitting Team,Stoppage,period-end,15,23.87,0.483
 20262027,N,1,Hitting Team,Other,delayed-penalty,13,13.62,0.419
-20262027,N,1,Opponent,Stoppage,penalty,12,9.0,0.387
 20262027,N,1,Opponent,Stoppage,period-end,12,25.17,0.387
+20262027,N,1,Opponent,Stoppage,penalty,12,9.0,0.387
 20262027,N,1,Hitting Team,Stoppage,penalty,3,24.67,0.097
 20262027,N,1,Opponent,Other,game-end,2,21.5,0.064
 20262027,N,1,Hitting Team,Other,game-end,1,15.0,0.032
@@ -174,12 +174,12 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,N,3,Hitting Team,Possession Change,takeaway,31,48.39,1.014
 20262027,N,3,Opponent,Goal,goal,30,40.17,0.982
 20262027,N,3,Hitting Team,Goal,goal,27,43.93,0.884
-20262027,N,3,Opponent,Other,delayed-penalty,13,51.31,0.425
 20262027,N,3,Hitting Team,Stoppage,period-end,13,53.69,0.425
 20262027,N,3,Opponent,Stoppage,period-end,13,43.62,0.425
+20262027,N,3,Opponent,Other,delayed-penalty,13,51.31,0.425
 20262027,N,3,Hitting Team,Other,delayed-penalty,11,29.73,0.36
-20262027,N,3,Hitting Team,Other,game-end,1,57.0,0.033
 20262027,N,3,Opponent,Other,game-end,1,22.0,0.033
+20262027,N,3,Hitting Team,Other,game-end,1,57.0,0.033
 20262027,N,4,Hitting Team,Stoppage,faceoff,276,39.55,9.109
 20262027,N,4,Opponent,Stoppage,faceoff,258,41.14,8.515
 20262027,N,4,Opponent,Stoppage,stoppage,242,47.4,7.987
