@@ -1,38 +1,38 @@
 season,from_step,to_step,hit_zone,source_node,target_node,count
-20262027,0,1,D,D,Shot Attempt,3348
-20262027,0,1,D,D,Physical Battle,1564
-20262027,0,1,D,D,Possession Change,1360
-20262027,0,1,D,D,Stoppage,974
+20262027,0,1,D,D,Shot Attempt,3374
+20262027,0,1,D,D,Physical Battle,1572
+20262027,0,1,D,D,Possession Change,1371
+20262027,0,1,D,D,Stoppage,980
 20262027,0,1,D,D,Goal,135
-20262027,0,1,D,D,Other,103
-20262027,0,1,N,N,Shot Attempt,1098
-20262027,0,1,N,N,Physical Battle,775
-20262027,0,1,N,N,Possession Change,616
-20262027,0,1,N,N,Stoppage,523
+20262027,0,1,D,D,Other,104
+20262027,0,1,N,N,Shot Attempt,1114
+20262027,0,1,N,N,Physical Battle,783
+20262027,0,1,N,N,Possession Change,620
+20262027,0,1,N,N,Stoppage,530
 20262027,0,1,N,N,Goal,52
 20262027,0,1,N,N,Other,39
-20262027,0,1,O,O,Shot Attempt,3712
-20262027,0,1,O,O,Physical Battle,2257
-20262027,0,1,O,O,Possession Change,1876
-20262027,0,1,O,O,Stoppage,1522
-20262027,0,1,O,O,Goal,153
-20262027,0,1,O,O,Other,113
-20262027,1,2,D,Shot Attempt,Shot Attempt,1276
-20262027,1,2,D,Shot Attempt,Stoppage,947
-20262027,1,2,D,Stoppage,Stoppage,900
-20262027,1,2,D,Possession Change,Shot Attempt,621
-20262027,1,2,D,Physical Battle,Shot Attempt,597
-20262027,1,2,D,Shot Attempt,Physical Battle,529
-20262027,1,2,D,Shot Attempt,Possession Change,476
-20262027,1,2,D,Physical Battle,Physical Battle,392
-20262027,1,2,D,Physical Battle,Possession Change,315
-20262027,1,2,D,Possession Change,Physical Battle,271
-20262027,1,2,D,Possession Change,Possession Change,240
-20262027,1,2,D,Physical Battle,Stoppage,202
-20262027,1,2,D,Possession Change,Stoppage,173
+20262027,0,1,O,O,Shot Attempt,3733
+20262027,0,1,O,O,Physical Battle,2272
+20262027,0,1,O,O,Possession Change,1901
+20262027,0,1,O,O,Stoppage,1531
+20262027,0,1,O,O,Goal,154
+20262027,0,1,O,O,Other,115
+20262027,1,2,D,Shot Attempt,Shot Attempt,1286
+20262027,1,2,D,Shot Attempt,Stoppage,956
+20262027,1,2,D,Stoppage,Stoppage,906
+20262027,1,2,D,Possession Change,Shot Attempt,628
+20262027,1,2,D,Physical Battle,Shot Attempt,600
+20262027,1,2,D,Shot Attempt,Physical Battle,531
+20262027,1,2,D,Shot Attempt,Possession Change,479
+20262027,1,2,D,Physical Battle,Physical Battle,394
+20262027,1,2,D,Physical Battle,Possession Change,317
+20262027,1,2,D,Possession Change,Physical Battle,273
+20262027,1,2,D,Possession Change,Possession Change,241
+20262027,1,2,D,Physical Battle,Stoppage,203
+20262027,1,2,D,Possession Change,Stoppage,174
 20262027,1,2,D,Goal,Stoppage,135
-20262027,1,2,D,Other,Stoppage,84
-20262027,1,2,D,Shot Attempt,Goal,80
+20262027,1,2,D,Other,Stoppage,85
+20262027,1,2,D,Shot Attempt,Goal,82
 20262027,1,2,D,Possession Change,Goal,41
 20262027,1,2,D,Shot Attempt,Other,40
 20262027,1,2,D,Physical Battle,Other,31
@@ -45,19 +45,19 @@ season,from_step,to_step,hit_zone,source_node,target_node,count
 20262027,1,2,D,Other,Physical Battle,3
 20262027,1,2,D,Other,Possession Change,2
 20262027,1,2,D,Stoppage,Shot Attempt,1
-20262027,1,2,N,Stoppage,Stoppage,495
-20262027,1,2,N,Shot Attempt,Shot Attempt,413
-20262027,1,2,N,Shot Attempt,Stoppage,321
-20262027,1,2,N,Physical Battle,Shot Attempt,289
-20262027,1,2,N,Possession Change,Shot Attempt,255
-20262027,1,2,N,Physical Battle,Physical Battle,205
-20262027,1,2,N,Shot Attempt,Physical Battle,185
-20262027,1,2,N,Physical Battle,Possession Change,161
+20262027,1,2,N,Stoppage,Stoppage,502
+20262027,1,2,N,Shot Attempt,Shot Attempt,417
+20262027,1,2,N,Shot Attempt,Stoppage,331
+20262027,1,2,N,Physical Battle,Shot Attempt,290
+20262027,1,2,N,Possession Change,Shot Attempt,257
+20262027,1,2,N,Physical Battle,Physical Battle,210
+20262027,1,2,N,Shot Attempt,Physical Battle,186
+20262027,1,2,N,Physical Battle,Possession Change,163
 20262027,1,2,N,Possession Change,Physical Battle,141
-20262027,1,2,N,Shot Attempt,Possession Change,133
+20262027,1,2,N,Shot Attempt,Possession Change,134
 20262027,1,2,N,Possession Change,Possession Change,123
 20262027,1,2,N,Physical Battle,Stoppage,99
-20262027,1,2,N,Possession Change,Stoppage,71
+20262027,1,2,N,Possession Change,Stoppage,73
 20262027,1,2,N,Goal,Stoppage,52
 20262027,1,2,N,Shot Attempt,Goal,30
 20262027,1,2,N,Other,Stoppage,29
@@ -72,120 +72,120 @@ season,from_step,to_step,hit_zone,source_node,target_node,count
 20262027,1,2,N,Stoppage,Goal,1
 20262027,1,2,N,Other,Possession Change,1
 20262027,1,2,N,Stoppage,Possession Change,1
-20262027,1,2,O,Stoppage,Stoppage,1423
-20262027,1,2,O,Shot Attempt,Shot Attempt,1382
-20262027,1,2,O,Shot Attempt,Stoppage,1071
-20262027,1,2,O,Physical Battle,Shot Attempt,913
-20262027,1,2,O,Possession Change,Shot Attempt,803
-20262027,1,2,O,Shot Attempt,Physical Battle,634
-20262027,1,2,O,Physical Battle,Physical Battle,556
-20262027,1,2,O,Shot Attempt,Possession Change,502
-20262027,1,2,O,Possession Change,Physical Battle,417
-20262027,1,2,O,Physical Battle,Possession Change,406
-20262027,1,2,O,Possession Change,Possession Change,353
-20262027,1,2,O,Physical Battle,Stoppage,330
-20262027,1,2,O,Possession Change,Stoppage,236
-20262027,1,2,O,Goal,Stoppage,153
-20262027,1,2,O,Other,Stoppage,86
+20262027,1,2,O,Stoppage,Stoppage,1430
+20262027,1,2,O,Shot Attempt,Shot Attempt,1392
+20262027,1,2,O,Shot Attempt,Stoppage,1077
+20262027,1,2,O,Physical Battle,Shot Attempt,917
+20262027,1,2,O,Possession Change,Shot Attempt,812
+20262027,1,2,O,Shot Attempt,Physical Battle,637
+20262027,1,2,O,Physical Battle,Physical Battle,562
+20262027,1,2,O,Shot Attempt,Possession Change,503
+20262027,1,2,O,Possession Change,Physical Battle,425
+20262027,1,2,O,Physical Battle,Possession Change,410
+20262027,1,2,O,Possession Change,Possession Change,357
+20262027,1,2,O,Physical Battle,Stoppage,331
+20262027,1,2,O,Possession Change,Stoppage,239
+20262027,1,2,O,Goal,Stoppage,154
+20262027,1,2,O,Other,Stoppage,88
 20262027,1,2,O,Shot Attempt,Goal,75
-20262027,1,2,O,Possession Change,Goal,52
-20262027,1,2,O,Shot Attempt,Other,48
+20262027,1,2,O,Possession Change,Goal,53
+20262027,1,2,O,Shot Attempt,Other,49
 20262027,1,2,O,Physical Battle,Goal,26
 20262027,1,2,O,Physical Battle,Other,26
 20262027,1,2,O,Other,Shot Attempt,20
 20262027,1,2,O,Possession Change,Other,15
-20262027,1,2,O,Stoppage,Other,13
+20262027,1,2,O,Stoppage,Other,14
 20262027,1,2,O,Stoppage,Goal,7
 20262027,1,2,O,Other,Goal,5
 20262027,1,2,O,Other,Possession Change,2
 20262027,1,2,O,Stoppage,Shot Attempt,1
-20262027,1,11,D,Shot Attempt,Opponent,2514
-20262027,1,11,D,Shot Attempt,Hitting Team,834
-20262027,1,11,D,Physical Battle,Opponent,786
-20262027,1,11,D,Physical Battle,Hitting Team,778
-20262027,1,11,D,Possession Change,Opponent,723
-20262027,1,11,D,Possession Change,Hitting Team,637
-20262027,1,11,D,Stoppage,Hitting Team,528
-20262027,1,11,D,Stoppage,Opponent,446
+20262027,1,11,D,Shot Attempt,Opponent,2532
+20262027,1,11,D,Shot Attempt,Hitting Team,842
+20262027,1,11,D,Physical Battle,Opponent,791
+20262027,1,11,D,Physical Battle,Hitting Team,781
+20262027,1,11,D,Possession Change,Opponent,727
+20262027,1,11,D,Possession Change,Hitting Team,644
+20262027,1,11,D,Stoppage,Hitting Team,531
+20262027,1,11,D,Stoppage,Opponent,449
 20262027,1,11,D,Goal,Opponent,98
-20262027,1,11,D,Other,Hitting Team,52
+20262027,1,11,D,Other,Hitting Team,53
 20262027,1,11,D,Other,Opponent,51
 20262027,1,11,D,Goal,Hitting Team,37
-20262027,1,11,N,Shot Attempt,Opponent,603
-20262027,1,11,N,Shot Attempt,Hitting Team,495
-20262027,1,11,N,Physical Battle,Opponent,423
-20262027,1,11,N,Physical Battle,Hitting Team,352
-20262027,1,11,N,Possession Change,Hitting Team,325
-20262027,1,11,N,Possession Change,Opponent,291
-20262027,1,11,N,Stoppage,Hitting Team,262
-20262027,1,11,N,Stoppage,Opponent,261
+20262027,1,11,N,Shot Attempt,Opponent,617
+20262027,1,11,N,Shot Attempt,Hitting Team,497
+20262027,1,11,N,Physical Battle,Opponent,427
+20262027,1,11,N,Physical Battle,Hitting Team,356
+20262027,1,11,N,Possession Change,Hitting Team,328
+20262027,1,11,N,Possession Change,Opponent,292
+20262027,1,11,N,Stoppage,Hitting Team,265
+20262027,1,11,N,Stoppage,Opponent,265
 20262027,1,11,N,Goal,Opponent,33
 20262027,1,11,N,Other,Opponent,25
 20262027,1,11,N,Goal,Hitting Team,19
 20262027,1,11,N,Other,Hitting Team,14
-20262027,1,11,O,Shot Attempt,Hitting Team,2141
-20262027,1,11,O,Shot Attempt,Opponent,1571
-20262027,1,11,O,Physical Battle,Hitting Team,1314
-20262027,1,11,O,Possession Change,Opponent,1104
-20262027,1,11,O,Physical Battle,Opponent,943
-20262027,1,11,O,Stoppage,Opponent,778
-20262027,1,11,O,Possession Change,Hitting Team,772
-20262027,1,11,O,Stoppage,Hitting Team,744
+20262027,1,11,O,Shot Attempt,Hitting Team,2152
+20262027,1,11,O,Shot Attempt,Opponent,1581
+20262027,1,11,O,Physical Battle,Hitting Team,1321
+20262027,1,11,O,Possession Change,Opponent,1116
+20262027,1,11,O,Physical Battle,Opponent,951
+20262027,1,11,O,Possession Change,Hitting Team,785
+20262027,1,11,O,Stoppage,Opponent,783
+20262027,1,11,O,Stoppage,Hitting Team,748
 20262027,1,11,O,Goal,Hitting Team,83
-20262027,1,11,O,Goal,Opponent,70
-20262027,1,11,O,Other,Hitting Team,57
+20262027,1,11,O,Goal,Opponent,71
+20262027,1,11,O,Other,Hitting Team,59
 20262027,1,11,O,Other,Opponent,56
-20262027,2,3,D,Stoppage,Stoppage,1612
-20262027,2,3,D,Shot Attempt,Shot Attempt,964
-20262027,2,3,D,Shot Attempt,Stoppage,718
-20262027,2,3,D,Physical Battle,Shot Attempt,469
-20262027,2,3,D,Possession Change,Shot Attempt,448
-20262027,2,3,D,Stoppage,Shot Attempt,410
-20262027,2,3,D,Shot Attempt,Physical Battle,382
-20262027,2,3,D,Shot Attempt,Possession Change,349
+20262027,2,3,D,Stoppage,Stoppage,1626
+20262027,2,3,D,Shot Attempt,Shot Attempt,974
+20262027,2,3,D,Shot Attempt,Stoppage,724
+20262027,2,3,D,Physical Battle,Shot Attempt,472
+20262027,2,3,D,Possession Change,Shot Attempt,449
+20262027,2,3,D,Stoppage,Shot Attempt,411
+20262027,2,3,D,Shot Attempt,Physical Battle,385
+20262027,2,3,D,Shot Attempt,Possession Change,350
 20262027,2,3,D,Physical Battle,Physical Battle,274
-20262027,2,3,D,Physical Battle,Possession Change,237
-20262027,2,3,D,Possession Change,Physical Battle,209
-20262027,2,3,D,Possession Change,Possession Change,204
+20262027,2,3,D,Physical Battle,Possession Change,240
+20262027,2,3,D,Possession Change,Physical Battle,210
+20262027,2,3,D,Possession Change,Possession Change,205
 20262027,2,3,D,Physical Battle,Stoppage,181
-20262027,2,3,D,Stoppage,Physical Battle,159
-20262027,2,3,D,Goal,Stoppage,157
-20262027,2,3,D,Stoppage,Possession Change,149
-20262027,2,3,D,Possession Change,Stoppage,138
+20262027,2,3,D,Stoppage,Physical Battle,160
+20262027,2,3,D,Goal,Stoppage,159
+20262027,2,3,D,Stoppage,Possession Change,151
+20262027,2,3,D,Possession Change,Stoppage,141
 20262027,2,3,D,Shot Attempt,Goal,62
 20262027,2,3,D,Other,Stoppage,62
 20262027,2,3,D,Shot Attempt,Other,30
-20262027,2,3,D,Stoppage,Goal,27
 20262027,2,3,D,Possession Change,Goal,27
+20262027,2,3,D,Stoppage,Goal,27
 20262027,2,3,D,Stoppage,Other,18
-20262027,2,3,D,Physical Battle,Goal,17
 20262027,2,3,D,Physical Battle,Other,17
+20262027,2,3,D,Physical Battle,Goal,17
 20262027,2,3,D,Other,Shot Attempt,11
 20262027,2,3,D,Possession Change,Other,7
 20262027,2,3,D,Other,Physical Battle,5
 20262027,2,3,D,Other,Possession Change,4
 20262027,2,3,D,Other,Goal,3
 20262027,2,3,D,Goal,Physical Battle,1
-20262027,2,3,N,Stoppage,Stoppage,628
-20262027,2,3,N,Shot Attempt,Shot Attempt,354
-20262027,2,3,N,Shot Attempt,Stoppage,289
-20262027,2,3,N,Physical Battle,Shot Attempt,214
-20262027,2,3,N,Stoppage,Shot Attempt,202
-20262027,2,3,N,Possession Change,Shot Attempt,173
+20262027,2,3,N,Stoppage,Stoppage,639
+20262027,2,3,N,Shot Attempt,Shot Attempt,358
+20262027,2,3,N,Shot Attempt,Stoppage,290
+20262027,2,3,N,Physical Battle,Shot Attempt,218
+20262027,2,3,N,Stoppage,Shot Attempt,203
+20262027,2,3,N,Possession Change,Shot Attempt,176
 20262027,2,3,N,Shot Attempt,Physical Battle,162
-20262027,2,3,N,Physical Battle,Physical Battle,146
-20262027,2,3,N,Shot Attempt,Possession Change,127
-20262027,2,3,N,Stoppage,Physical Battle,110
+20262027,2,3,N,Physical Battle,Physical Battle,147
+20262027,2,3,N,Shot Attempt,Possession Change,128
+20262027,2,3,N,Stoppage,Physical Battle,111
 20262027,2,3,N,Possession Change,Physical Battle,95
-20262027,2,3,N,Physical Battle,Possession Change,83
-20262027,2,3,N,Stoppage,Possession Change,82
+20262027,2,3,N,Stoppage,Possession Change,86
+20262027,2,3,N,Physical Battle,Possession Change,84
 20262027,2,3,N,Possession Change,Possession Change,79
 20262027,2,3,N,Physical Battle,Stoppage,78
-20262027,2,3,N,Possession Change,Stoppage,57
 20262027,2,3,N,Goal,Stoppage,57
+20262027,2,3,N,Possession Change,Stoppage,57
 20262027,2,3,N,Other,Stoppage,26
-20262027,2,3,N,Shot Attempt,Goal,20
-20262027,2,3,N,Stoppage,Goal,20
+20262027,2,3,N,Shot Attempt,Goal,21
+20262027,2,3,N,Stoppage,Goal,21
 20262027,2,3,N,Shot Attempt,Other,11
 20262027,2,3,N,Possession Change,Goal,10
 20262027,2,3,N,Other,Shot Attempt,8
@@ -195,28 +195,28 @@ season,from_step,to_step,hit_zone,source_node,target_node,count
 20262027,2,3,N,Stoppage,Other,4
 20262027,2,3,N,Other,Physical Battle,2
 20262027,2,3,N,Other,Possession Change,1
-20262027,2,3,O,Stoppage,Stoppage,1990
-20262027,2,3,O,Shot Attempt,Shot Attempt,1173
-20262027,2,3,O,Shot Attempt,Stoppage,915
-20262027,2,3,O,Stoppage,Shot Attempt,683
-20262027,2,3,O,Physical Battle,Shot Attempt,644
-20262027,2,3,O,Possession Change,Shot Attempt,549
-20262027,2,3,O,Shot Attempt,Physical Battle,511
-20262027,2,3,O,Shot Attempt,Possession Change,407
-20262027,2,3,O,Physical Battle,Physical Battle,366
-20262027,2,3,O,Physical Battle,Possession Change,294
-20262027,2,3,O,Possession Change,Physical Battle,292
-20262027,2,3,O,Stoppage,Physical Battle,268
-20262027,2,3,O,Physical Battle,Stoppage,267
-20262027,2,3,O,Stoppage,Possession Change,243
+20262027,2,3,O,Stoppage,Stoppage,2002
+20262027,2,3,O,Shot Attempt,Shot Attempt,1183
+20262027,2,3,O,Shot Attempt,Stoppage,921
+20262027,2,3,O,Stoppage,Shot Attempt,686
+20262027,2,3,O,Physical Battle,Shot Attempt,651
+20262027,2,3,O,Possession Change,Shot Attempt,555
+20262027,2,3,O,Shot Attempt,Physical Battle,515
+20262027,2,3,O,Shot Attempt,Possession Change,408
+20262027,2,3,O,Physical Battle,Physical Battle,370
+20262027,2,3,O,Physical Battle,Possession Change,298
+20262027,2,3,O,Possession Change,Physical Battle,295
+20262027,2,3,O,Physical Battle,Stoppage,269
+20262027,2,3,O,Stoppage,Physical Battle,269
+20262027,2,3,O,Stoppage,Possession Change,244
 20262027,2,3,O,Possession Change,Possession Change,228
-20262027,2,3,O,Goal,Stoppage,163
+20262027,2,3,O,Goal,Stoppage,164
 20262027,2,3,O,Possession Change,Stoppage,156
-20262027,2,3,O,Shot Attempt,Goal,74
-20262027,2,3,O,Other,Stoppage,61
+20262027,2,3,O,Shot Attempt,Goal,76
+20262027,2,3,O,Other,Stoppage,62
 20262027,2,3,O,Shot Attempt,Other,39
+20262027,2,3,O,Stoppage,Goal,28
 20262027,2,3,O,Stoppage,Other,27
-20262027,2,3,O,Stoppage,Goal,27
 20262027,2,3,O,Possession Change,Goal,25
 20262027,2,3,O,Physical Battle,Goal,23
 20262027,2,3,O,Other,Shot Attempt,21
@@ -226,121 +226,122 @@ season,from_step,to_step,hit_zone,source_node,target_node,count
 20262027,2,3,O,Other,Physical Battle,3
 20262027,2,3,O,Goal,Physical Battle,2
 20262027,2,3,O,Other,Goal,1
-20262027,2,22,D,Shot Attempt,Opponent,1523
-20262027,2,22,D,Stoppage,Hitting Team,1233
-20262027,2,22,D,Stoppage,Opponent,1208
-20262027,2,22,D,Shot Attempt,Hitting Team,982
-20262027,2,22,D,Physical Battle,Opponent,613
-20262027,2,22,D,Physical Battle,Hitting Team,582
-20262027,2,22,D,Possession Change,Hitting Team,536
-20262027,2,22,D,Possession Change,Opponent,497
-20262027,2,22,D,Goal,Opponent,96
+20262027,2,22,D,Shot Attempt,Opponent,1535
+20262027,2,22,D,Stoppage,Hitting Team,1241
+20262027,2,22,D,Stoppage,Opponent,1218
+20262027,2,22,D,Shot Attempt,Hitting Team,990
+20262027,2,22,D,Physical Battle,Opponent,615
+20262027,2,22,D,Physical Battle,Hitting Team,586
+20262027,2,22,D,Possession Change,Hitting Team,538
+20262027,2,22,D,Possession Change,Opponent,501
+20262027,2,22,D,Goal,Opponent,98
 20262027,2,22,D,Goal,Hitting Team,62
 20262027,2,22,D,Other,Opponent,48
 20262027,2,22,D,Other,Hitting Team,45
-20262027,2,22,N,Stoppage,Hitting Team,535
-20262027,2,22,N,Shot Attempt,Opponent,535
-20262027,2,22,N,Stoppage,Opponent,532
-20262027,2,22,N,Shot Attempt,Hitting Team,428
-20262027,2,22,N,Physical Battle,Hitting Team,289
-20262027,2,22,N,Physical Battle,Opponent,245
-20262027,2,22,N,Possession Change,Hitting Team,229
-20262027,2,22,N,Possession Change,Opponent,190
+20262027,2,22,N,Stoppage,Hitting Team,544
+20262027,2,22,N,Stoppage,Opponent,542
+20262027,2,22,N,Shot Attempt,Opponent,539
+20262027,2,22,N,Shot Attempt,Hitting Team,431
+20262027,2,22,N,Physical Battle,Hitting Team,291
+20262027,2,22,N,Physical Battle,Opponent,249
+20262027,2,22,N,Possession Change,Hitting Team,231
+20262027,2,22,N,Possession Change,Opponent,191
 20262027,2,22,N,Goal,Opponent,30
 20262027,2,22,N,Goal,Hitting Team,27
 20262027,2,22,N,Other,Hitting Team,24
 20262027,2,22,N,Other,Opponent,17
-20262027,2,22,O,Shot Attempt,Hitting Team,1715
-20262027,2,22,O,Stoppage,Opponent,1650
-20262027,2,22,O,Stoppage,Hitting Team,1649
-20262027,2,22,O,Shot Attempt,Opponent,1404
-20262027,2,22,O,Physical Battle,Hitting Team,827
-20262027,2,22,O,Physical Battle,Opponent,780
-20262027,2,22,O,Possession Change,Hitting Team,654
-20262027,2,22,O,Possession Change,Opponent,609
+20262027,2,22,O,Shot Attempt,Hitting Team,1729
+20262027,2,22,O,Stoppage,Hitting Team,1661
+20262027,2,22,O,Stoppage,Opponent,1658
+20262027,2,22,O,Shot Attempt,Opponent,1413
+20262027,2,22,O,Physical Battle,Hitting Team,836
+20262027,2,22,O,Physical Battle,Opponent,788
+20262027,2,22,O,Possession Change,Hitting Team,661
+20262027,2,22,O,Possession Change,Opponent,611
 20262027,2,22,O,Goal,Hitting Team,85
-20262027,2,22,O,Goal,Opponent,80
-20262027,2,22,O,Other,Opponent,52
+20262027,2,22,O,Goal,Opponent,81
+20262027,2,22,O,Other,Opponent,54
 20262027,2,22,O,Other,Hitting Team,50
-20262027,3,4,D,Stoppage,Stoppage,1577
-20262027,3,4,D,Shot Attempt,Shot Attempt,891
-20262027,3,4,D,Stoppage,Shot Attempt,702
-20262027,3,4,D,Shot Attempt,Stoppage,675
-20262027,3,4,D,Possession Change,Shot Attempt,426
-20262027,3,4,D,Physical Battle,Shot Attempt,411
-20262027,3,4,D,Shot Attempt,Physical Battle,367
-20262027,3,4,D,Shot Attempt,Possession Change,290
-20262027,3,4,D,Stoppage,Physical Battle,268
+20262027,3,4,D,Stoppage,Stoppage,1588
+20262027,3,4,D,Shot Attempt,Shot Attempt,899
+20262027,3,4,D,Stoppage,Shot Attempt,708
+20262027,3,4,D,Shot Attempt,Stoppage,678
+20262027,3,4,D,Possession Change,Shot Attempt,428
+20262027,3,4,D,Physical Battle,Shot Attempt,414
+20262027,3,4,D,Shot Attempt,Physical Battle,370
+20262027,3,4,D,Shot Attempt,Possession Change,291
+20262027,3,4,D,Stoppage,Physical Battle,271
 20262027,3,4,D,Physical Battle,Physical Battle,242
-20262027,3,4,D,Stoppage,Possession Change,218
-20262027,3,4,D,Possession Change,Physical Battle,209
-20262027,3,4,D,Physical Battle,Possession Change,197
-20262027,3,4,D,Possession Change,Possession Change,170
-20262027,3,4,D,Physical Battle,Stoppage,145
+20262027,3,4,D,Stoppage,Possession Change,221
+20262027,3,4,D,Possession Change,Physical Battle,210
+20262027,3,4,D,Physical Battle,Possession Change,198
+20262027,3,4,D,Possession Change,Possession Change,172
+20262027,3,4,D,Physical Battle,Stoppage,146
 20262027,3,4,D,Goal,Stoppage,132
-20262027,3,4,D,Possession Change,Stoppage,121
+20262027,3,4,D,Possession Change,Stoppage,123
 20262027,3,4,D,Shot Attempt,Goal,55
 20262027,3,4,D,Other,Stoppage,45
-20262027,3,4,D,Stoppage,Goal,33
+20262027,3,4,D,Stoppage,Goal,34
 20262027,3,4,D,Shot Attempt,Other,24
 20262027,3,4,D,Physical Battle,Goal,21
 20262027,3,4,D,Stoppage,Other,16
 20262027,3,4,D,Physical Battle,Other,14
+20262027,3,4,D,Possession Change,Goal,12
 20262027,3,4,D,Other,Shot Attempt,12
 20262027,3,4,D,Possession Change,Other,5
 20262027,3,4,D,Other,Possession Change,5
 20262027,3,4,D,Other,Physical Battle,3
 20262027,3,4,D,Goal,Shot Attempt,2
-20262027,3,4,D,Goal,Physical Battle,1
 20262027,3,4,D,Goal,Possession Change,1
-20262027,3,4,N,Stoppage,Stoppage,647
-20262027,3,4,N,Shot Attempt,Shot Attempt,353
-20262027,3,4,N,Shot Attempt,Stoppage,289
-20262027,3,4,N,Stoppage,Shot Attempt,261
-20262027,3,4,N,Physical Battle,Shot Attempt,216
-20262027,3,4,N,Possession Change,Shot Attempt,161
-20262027,3,4,N,Shot Attempt,Physical Battle,144
+20262027,3,4,D,Goal,Physical Battle,1
+20262027,3,4,N,Stoppage,Stoppage,651
+20262027,3,4,N,Shot Attempt,Shot Attempt,361
+20262027,3,4,N,Shot Attempt,Stoppage,292
+20262027,3,4,N,Stoppage,Shot Attempt,266
+20262027,3,4,N,Physical Battle,Shot Attempt,217
+20262027,3,4,N,Possession Change,Shot Attempt,165
+20262027,3,4,N,Shot Attempt,Physical Battle,145
 20262027,3,4,N,Shot Attempt,Possession Change,129
 20262027,3,4,N,Physical Battle,Physical Battle,120
-20262027,3,4,N,Stoppage,Physical Battle,103
-20262027,3,4,N,Physical Battle,Possession Change,90
-20262027,3,4,N,Stoppage,Possession Change,85
+20262027,3,4,N,Stoppage,Physical Battle,105
+20262027,3,4,N,Physical Battle,Possession Change,91
+20262027,3,4,N,Stoppage,Possession Change,86
 20262027,3,4,N,Possession Change,Physical Battle,84
 20262027,3,4,N,Physical Battle,Stoppage,77
-20262027,3,4,N,Possession Change,Possession Change,70
-20262027,3,4,N,Goal,Stoppage,55
+20262027,3,4,N,Possession Change,Possession Change,71
+20262027,3,4,N,Goal,Stoppage,57
 20262027,3,4,N,Possession Change,Stoppage,43
 20262027,3,4,N,Shot Attempt,Goal,20
 20262027,3,4,N,Shot Attempt,Other,16
 20262027,3,4,N,Other,Stoppage,15
 20262027,3,4,N,Stoppage,Goal,10
-20262027,3,4,N,Possession Change,Goal,9
+20262027,3,4,N,Possession Change,Goal,10
 20262027,3,4,N,Other,Shot Attempt,7
-20262027,3,4,N,Physical Battle,Goal,6
 20262027,3,4,N,Physical Battle,Other,6
+20262027,3,4,N,Physical Battle,Goal,6
 20262027,3,4,N,Possession Change,Other,5
 20262027,3,4,N,Stoppage,Other,4
 20262027,3,4,N,Other,Goal,2
-20262027,3,4,N,Goal,Shot Attempt,1
 20262027,3,4,N,Goal,Physical Battle,1
+20262027,3,4,N,Goal,Shot Attempt,1
 20262027,3,4,N,Other,Possession Change,1
-20262027,3,4,O,Stoppage,Stoppage,1958
-20262027,3,4,O,Shot Attempt,Shot Attempt,1201
-20262027,3,4,O,Shot Attempt,Stoppage,888
-20262027,3,4,O,Stoppage,Shot Attempt,836
-20262027,3,4,O,Physical Battle,Shot Attempt,560
-20262027,3,4,O,Possession Change,Shot Attempt,513
-20262027,3,4,O,Shot Attempt,Physical Battle,479
-20262027,3,4,O,Shot Attempt,Possession Change,386
-20262027,3,4,O,Physical Battle,Physical Battle,355
-20262027,3,4,O,Stoppage,Physical Battle,331
+20262027,3,4,O,Stoppage,Stoppage,1972
+20262027,3,4,O,Shot Attempt,Shot Attempt,1212
+20262027,3,4,O,Shot Attempt,Stoppage,896
+20262027,3,4,O,Stoppage,Shot Attempt,842
+20262027,3,4,O,Physical Battle,Shot Attempt,562
+20262027,3,4,O,Possession Change,Shot Attempt,514
+20262027,3,4,O,Shot Attempt,Physical Battle,482
+20262027,3,4,O,Shot Attempt,Possession Change,390
+20262027,3,4,O,Physical Battle,Physical Battle,359
+20262027,3,4,O,Stoppage,Physical Battle,333
 20262027,3,4,O,Stoppage,Possession Change,296
-20262027,3,4,O,Physical Battle,Possession Change,259
-20262027,3,4,O,Possession Change,Physical Battle,241
-20262027,3,4,O,Physical Battle,Stoppage,229
-20262027,3,4,O,Possession Change,Possession Change,210
-20262027,3,4,O,Possession Change,Stoppage,156
-20262027,3,4,O,Goal,Stoppage,148
+20262027,3,4,O,Physical Battle,Possession Change,263
+20262027,3,4,O,Possession Change,Physical Battle,243
+20262027,3,4,O,Physical Battle,Stoppage,231
+20262027,3,4,O,Possession Change,Possession Change,211
+20262027,3,4,O,Possession Change,Stoppage,158
+20262027,3,4,O,Goal,Stoppage,151
 20262027,3,4,O,Shot Attempt,Goal,76
 20262027,3,4,O,Other,Stoppage,59
 20262027,3,4,O,Stoppage,Goal,41
