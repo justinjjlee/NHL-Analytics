@@ -150,14 +150,6 @@ def _space_auto_synthesis_worker():
                         store.record_slate(slate, generator_model=slate_model, force=is_tier2)
                         store.record_games(slate.games, generator_model=best_game_model, force=is_tier2)
 
-
-                        if store.token:
-                            sync_res = store.sync_to_huggingface(
-                                commit_message=f"Auto-synthesize ZeroGPU LLM recaps for {target_date} ({best_game_model})"
-                            )
-                            logger.info("Synced %s recaps to Hugging Face dataset: %s", target_date, sync_res)
-                            # Purge local temporary cache tables after successful sync
-                            store.clear_local_cache()
                 finally:
                     try:
                         if lock_file.exists():

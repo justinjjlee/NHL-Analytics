@@ -194,25 +194,19 @@ jjerlee/nhl-analytics/
 
 How is the agent triggered and scheduled?
 
-### 1. On-Demand via the Streamlit App (`rinklytics` Space)
+> Uploading to Hugging Face was removed in December 2026 (no `HF_TOKEN` push, no nightly workflow).
+> Recaps are recorded to the local dataset store cache only.
+
+### 1. On-Demand via the Streamlit App
 - **Mechanism:** Lazy evaluation triggered directly by users navigating the app.
-- **Workflow:** When a user opens the **Game Recaps** tab and chooses an unrecorded date, the app executes `agent.analyze_slate(date)` in the background, pushes the new rows to the Hugging Face dataset via `HF_TOKEN`, and immediately presents the recap in the UI.
+- **Workflow:** When a user opens the **Game Recaps** tab and chooses an unrecorded date, the app executes `agent.analyze_slate(date)`, records the rows in the local store cache, and presents the recap in the UI.
 
-### 2. Scheduled Nightly Automation via GitHub Actions
-- **Mechanism:** Pre-compilation workflow running in GitHub Actions ([`.github/workflows/scoreboard_agent.yml`](file:///.github/workflows/scoreboard_agent.yml)).
-- **Schedule:** Triggers daily at **07:00 UTC (2:00 AM Eastern / 11:00 PM Pacific)** once all West Coast games have concluded.
-- **Command Executed:**
-  ```bash
-  python dev/agent/scoreboard/cli.py --latest --record-hf --no-save
-  ```
-- **Environment:** Authenticated via the repository secret `HF_TOKEN`.
-- **Advantage:** Users waking up in the morning experience instant page loads (< 0.05s) because the nightly recap was already pre-compiled and pushed to Hugging Face overnight.
-
-### 3. Manual / Ad-Hoc CLI Trigger
+### 2. Manual / Ad-Hoc CLI Trigger
 - **Command:**
   ```bash
   python dev/agent/scoreboard/cli.py --date 2026-10-13 --record-hf --no-save
   ```
+  (`--record-hf` keeps its old name; it now records to the local cache only.)
 
 ---
 

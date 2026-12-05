@@ -1,6 +1,8 @@
 # Agent Infrastructure & LLM Narrative Architecture
 
 > Comprehensive technical specification of the autonomous sports journalism and analytical recap pipeline within the **Rinklytics** Scoreboard Agent framework.
+>
+> **Note (December 2026):** uploading to Hugging Face was removed. `sync_to_huggingface`, the nightly `scoreboard_agent.yml` workflow and the Space restart no longer exist; recaps stay in the local store cache. Sections below that describe the sync are historical.
 
 ---
 

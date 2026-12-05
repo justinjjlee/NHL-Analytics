@@ -263,7 +263,7 @@ def run_generation_pipeline(target_date: str, store: HFScoreboardStore, is_local
             )
             return False
 
-        # Record to Hugging Face dataset store
+        # Record to the local dataset store cache (uploads to Hugging Face were removed)
         store._load_tables(refresh_remote=True)
         slate_model = getattr(analyzed_slate, "generator_model", "algorithmic-guardrails-v1")
         game_model = (
@@ -273,16 +273,6 @@ def run_generation_pipeline(target_date: str, store: HFScoreboardStore, is_local
         )
         store.record_slate(analyzed_slate, generator_model=slate_model)
         store.record_games(analyzed_games, generator_model=game_model)
-
-        # Push to Hugging Face if HF_TOKEN is present
-        if store.token:
-            sync_res = store.sync_to_huggingface(
-                commit_message=f"Update Scoreboard recaps for {target_date} ({slate_model})"
-            )
-            if sync_res.get("success"):
-                st.toast("☁️ Synced to Hugging Face dataset `insights/scoreboard/` (jjerlee/nhl-analytics)!")
-                if not is_local:
-                    store.clear_local_cache()
 
         # Free temporary GPU and CPU memory
         try:

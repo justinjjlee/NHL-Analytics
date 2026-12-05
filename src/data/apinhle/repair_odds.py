@@ -52,11 +52,12 @@ def repair(csv_path, json_path):
             hit = next(((s, d) for s in cands for d in [matches(s, *k)] if d), None)
             if hit is None:
                 stats["unmatched"] += 1
-                out.append({**{c: r.get(c, math.nan) for c in COLUMNS}})
+                out.append({**{c: r.get(c, math.nan) for c in COLUMNS}, "source": r.get("source", "nhl")})
                 continue
             s, d = hit
             stats["matched"] += 1
             keep = {c: r.get(c) for c in ("lastUpdatedUTC", "startTimeUTC", "bettingPartner", "gameType")}
+            keep["source"] = r.get("source", "nhl")
             new = [s[d]]
             if r["odds_description"] == "MONEY_LINE_3_WAY":
                 if d == DRAW:
@@ -64,7 +65,8 @@ def repair(csv_path, json_path):
                 new = [s[x] for x in ("MONEY_LINE_3_WAY", DRAW) if x in s]
             for n in new:
                 out.append({**{c: n.get(c, math.nan) for c in COLUMNS}, **keep})
-    res = pd.DataFrame(out, columns=COLUMNS)
+    # rows from ESPN / The Odds API (odds_sources.py) have no raw JSON: kept as they are, unmatched
+    res = pd.DataFrame(out, columns=COLUMNS + ["source"])
     res = res.drop_duplicates(["gameid", "odds_description", "bettingPartner"], keep="first")
     return res, stats
 

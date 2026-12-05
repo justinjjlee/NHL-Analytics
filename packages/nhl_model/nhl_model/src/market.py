@@ -29,6 +29,9 @@ def wide(o: pd.DataFrame) -> pd.DataFrame:
     if o.empty:
         return pd.DataFrame(columns=["game_pk"])
     o = o.copy()
+    if "lastUpdatedUTC" in o:  # several sources per game (NHL feed, ESPN, The Odds API): newest wins below
+        o["_t"] = pd.to_datetime(o["lastUpdatedUTC"], utc=True, errors="coerce")
+        o = o.sort_values("_t", kind="stable", na_position="first").drop(columns="_t")
     o["dec_h"] = american_to_decimal(o["home_odds_value"])
     o["dec_a"] = american_to_decimal(o["away_odds_value"])
     o["p_h"], o["overround"] = devig_two_way(o["dec_h"], o["dec_a"])
@@ -69,13 +72,22 @@ def load_market(box_dir, country: str = "US", seasons=None) -> pd.DataFrame:
     return wide(pd.concat(frames, ignore_index=True)).drop_duplicates("game_pk", keep="last")
 
 
+def apinhle(module: str):
+    """Import a module shared with the data pullers in src/data/apinhle (odds_parse, odds_sources)."""
+    import importlib
+    import sys
+
+    path = str(Path(__file__).resolve().parents[4] / "src" / "data" / "apinhle")
+    if path not in sys.path:
+        sys.path.insert(0, path)
+    return importlib.import_module(module)
+
+
 def fetch_live_market(country: str = "US", timeout: float = 15.0) -> pd.DataFrame:
     """Current partner-feed prices (pre-game games only), same columns as load_market."""
-    import sys
     import requests
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "src" / "data" / "apinhle"))
-    from odds_parse import game_rows  # noqa: E402
+    game_rows = apinhle("odds_parse").game_rows
 
     r = requests.get(LIVE_URL.format(country=country), timeout=timeout)
     r.raise_for_status()
@@ -84,6 +96,19 @@ def fetch_live_market(country: str = "US", timeout: float = 15.0) -> pd.DataFram
             for row in game_rows(g, last_updated=data.get("lastUpdatedUTC"),
                                  partner=(data.get("bettingPartner") or {}).get("name"))]
     return wide(_pregame(pd.DataFrame(rows)))
+
+
+def fetch_odds_api_market(day, partner: str = "DraftKings") -> pd.DataFrame:
+    """The Odds API prices for one book (needs THE_ODDS_API_KEY; empty without it), same columns as
+    load_market. Costs credits per call, so predict_tomorrow uses it only for games no free source has."""
+    S = apinhle("odds_sources")
+    sched = S.fetch_schedule(str(pd.Timestamp(day).date()))
+    books = {k: v for k, v in S.ODDS_API_BOOKS.items() if v[0] == partner}
+    by_country, _ = S.fetch_odds_api(sched, books=books)
+    rows = [r for rr in by_country.values() for r in rr]
+    if not rows:
+        return pd.DataFrame(columns=["game_pk"])
+    return wide(_pregame(pd.DataFrame(rows))).assign(odds_source=f"The Odds API ({partner})")
 
 
 def poisson_over_prob(mu, line) -> np.ndarray:

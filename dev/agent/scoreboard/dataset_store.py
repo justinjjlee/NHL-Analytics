@@ -6,7 +6,7 @@ and analytical narrations inside the Hugging Face dataset `jjerlee/nhl-analytics
 Features:
 - Idempotent execution: Only generates recaps when new games or dates are unrecorded.
 - Parquet storage: High-performance columnar storage with fast date and game_id lookups.
-- Cloud synchronization: Uploads new/updated records to Hugging Face using HF_TOKEN.
+- Records are kept in the local cache only; uploads to Hugging Face were removed.
 """
 
 from __future__ import annotations
@@ -506,11 +506,6 @@ class HFScoreboardStore:
 
         self._slate_recaps_df = _clean_slate_recaps_df(self._slate_recaps_df)
         self._slate_recaps_df.to_parquet(self.slate_recaps_file, index=False)
-        if self.token and HF_HUB_AVAILABLE:
-            try:
-                self.sync_to_huggingface()
-            except Exception as e:
-                print(f"[HFScoreboardStore] Auto-sync slate warning: {e}", file=sys.stderr)
 
     def record_games(
         self,
@@ -772,11 +767,6 @@ class HFScoreboardStore:
 
         self._game_recaps_df = _clean_game_recaps_df(self._game_recaps_df)
         self._game_recaps_df.to_parquet(self.game_recaps_file, index=False)
-        if self.token and HF_HUB_AVAILABLE:
-            try:
-                self.sync_to_huggingface()
-            except Exception as e:
-                print(f"[HFScoreboardStore] Auto-sync games warning: {e}", file=sys.stderr)
 
     # =========================================================================
     # Hugging Face Synchronization & Diagnostics
@@ -826,63 +816,6 @@ class HFScoreboardStore:
             result["status"] = "error"
             result["error"] = str(e)
             return result
-
-    def sync_to_huggingface(
-        self,
-        token: Optional[str] = None,
-        commit_message: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Pushes local `game_recaps.parquet` and `slate_recaps.parquet` to the Hugging Face dataset."""
-        auth_token = token or self.token
-        if not auth_token:
-            return {
-                "success": False,
-                "error": "No HF_TOKEN provided. Cannot sync to Hugging Face dataset.",
-            }
-
-        if not HF_HUB_AVAILABLE:
-            return {
-                "success": False,
-                "error": "huggingface_hub package is not installed.",
-            }
-
-        api = HfApi(token=auth_token)
-        uploaded_files = []
-        msg = commit_message or f"Update Scoreboard recaps: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}"
-
-        try:
-            if self.game_recaps_file.exists():
-                path_in_repo = f"{self.remote_subdir}/game_recaps.parquet"
-                api.upload_file(
-                    path_or_fileobj=str(self.game_recaps_file),
-                    path_in_repo=path_in_repo,
-                    repo_id=self.repo_id,
-                    repo_type="dataset",
-                    commit_message=f"{msg} (game_recaps.parquet)",
-                )
-                uploaded_files.append(path_in_repo)
-
-            if self.slate_recaps_file.exists():
-                path_in_repo = f"{self.remote_subdir}/slate_recaps.parquet"
-                api.upload_file(
-                    path_or_fileobj=str(self.slate_recaps_file),
-                    path_in_repo=path_in_repo,
-                    repo_id=self.repo_id,
-                    repo_type="dataset",
-                    commit_message=f"{msg} (slate_recaps.parquet)",
-                )
-                uploaded_files.append(path_in_repo)
-
-            return {
-                "success": True,
-                "repo_id": self.repo_id,
-                "uploaded_files": uploaded_files,
-            }
-        except Exception as e:
-            return {
-                "success": False,
-                "error": str(e),
-            }
 
     def clear_local_cache(self) -> None:
         """Removes local cached parquet tables, temporary locks, and lingering reports to free disk space."""

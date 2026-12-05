@@ -34,10 +34,12 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.data import combine_history, fetch_schedule, load_box_games  # noqa: E402
-from src.market import fetch_live_market  # noqa: E402
+from src.market import fetch_live_market, fetch_odds_api_market  # noqa: E402
+from src.espn_odds import fetch_espn_market, fetch_espn_props  # noqa: E402
 from src.features import FEATURES, TOTALS_EXTRA, build_features  # noqa: E402
 from src.game_stats import STAT_FEATURES, add_shot_goalie_features, load_player_box  # noqa: E402
 from src.models import MoneylineModel, OverModel, RegModel, TotalsModel  # noqa: E402
+from src import props as PR  # noqa: E402
 from src.starters import fetch_probables, goalie_directory, resolve_starters  # noqa: E402
 
 LOCAL_TZ = "America/New_York"  # NHL schedules by Eastern date
@@ -49,7 +51,8 @@ CARD = Path(__file__).resolve().parents[1] / "model_card.json"
 LOG_COLS = ["run_utc", "game_pk", "game_date", "away_team", "home_team", "pred_home_win_prob",
             "pred_home_win_prob_blend", "market_home", "dk_home", "dk_away", "odds_updated_utc",
             "pred_total_goals", "ou_line", "p_over_model", "p_over_market",
-            "goalie_name_home", "goalie_source_home", "goalie_name_away", "goalie_source_away", "already_final"]
+            "goalie_name_home", "goalie_source_home", "goalie_name_away", "goalie_source_away", "already_final",
+            "odds_source"]
 
 
 def blend_weight() -> float:
@@ -60,17 +63,49 @@ def blend_weight() -> float:
         return 0.1
 
 
-def add_market(slate: pd.DataFrame) -> pd.DataFrame:
-    """Attach the live pre-game line and the market-anchored blend. Never fails the run."""
+def live_market(slate: pd.DataFrame, target_day: pd.Timestamp) -> pd.DataFrame:
+    """DraftKings lines for the slate: the NHL partner feed, then ESPN, then The Odds API (if
+    THE_ODDS_API_KEY is set) for any game still missing. The NHL
+    feed only rolls over to the next slate around 7 pm ET the evening before (and often lists only part
+    of it), so morning runs and afternoon games depend on ESPN."""
+    frames = []
     try:
-        mk = fetch_live_market("US")
+        nhl = fetch_live_market("US")
+        frames.append(nhl[nhl["game_pk"].isin(slate["game_pk"])].assign(odds_source="NHL feed (DraftKings)"))
     except Exception as exc:
-        print(f"WARNING: could not fetch live odds ({exc}); market columns left empty")
-        mk = pd.DataFrame(columns=["game_pk"])
+        print(f"WARNING: NHL odds feed failed ({exc})")
+    have = set(frames[0]["game_pk"]) if frames else set()
+    missing = slate[~slate["game_pk"].isin(have)]
+    if len(missing):
+        try:
+            espn = fetch_espn_market(missing, target_day)
+            frames.append(espn)
+            print(f"Odds: {len(have)} game(s) from the NHL feed, {len(espn)} from ESPN")
+        except Exception as exc:
+            print(f"WARNING: ESPN odds failed ({exc})")
+    have = {pk for f in frames for pk in f["game_pk"]}
+    missing = slate[~slate["game_pk"].isin(have)]
+    if len(missing) and os.environ.get("THE_ODDS_API_KEY"):  # paid credits: only for games still missing
+        try:
+            oa = fetch_odds_api_market(target_day)
+            oa = oa[oa["game_pk"].isin(missing["game_pk"])]
+            frames.append(oa)
+            print(f"Odds: {len(oa)} more game(s) from The Odds API")
+        except Exception as exc:
+            print(f"WARNING: The Odds API failed ({exc})")
+    frames = [f for f in frames if len(f)]
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=["game_pk"])
+
+
+def add_market(slate: pd.DataFrame, target_day: pd.Timestamp) -> pd.DataFrame:
+    """Attach the live pre-game line and the market-anchored blend. Never fails the run."""
+    mk = live_market(slate, target_day)
+    if mk.empty:
+        print("WARNING: no live odds for this slate; market columns left empty")
     mk = mk.rename(columns={"p_market": "market_home", "home_odds_value": "dk_home", "away_odds_value": "dk_away"})
     keep = [c for c in ("game_pk", "market_home", "dk_home", "dk_away", "odds_updated_utc", "ou_line",
-                        "p_over_market", "over_odds", "under_odds", "puck_line_home") if c in mk]
-    slate = slate.merge(mk[keep], on="game_pk", how="left")
+                        "p_over_market", "over_odds", "under_odds", "puck_line_home", "odds_source") if c in mk]
+    slate = slate.merge(mk[keep].drop_duplicates("game_pk"), on="game_pk", how="left")
     for c in ("market_home", "dk_home", "dk_away", "odds_updated_utc", "ou_line", "p_over_market"):
         if c not in slate:
             slate[c] = np.nan
@@ -116,6 +151,58 @@ def freeze_started(slate: pd.DataFrame, out_path) -> tuple:
     keep["already_final"] = keep["game_pk"].map(slate.set_index("game_pk")["already_final"])
     out = pd.concat([slate[~slate["game_pk"].isin(keep["game_pk"])], keep.reindex(columns=slate.columns)])
     return out.sort_values(["game_date", "game_pk"]).reset_index(drop=True), set(keep["game_pk"])
+
+
+def write_props(slate: pd.DataFrame, target_day: pd.Timestamp, out_path, frozen: set, log_path=None) -> None:
+    """Player props (src/props.py) for the slate's games that have not started, written next to the
+    predictions as props_<date>.csv. Games already under way keep their earlier rows. Never fails the run."""
+    try:
+        path = Path(out_path).with_name(f"props_{target_day.date()}.csv")
+        todo = slate[~slate["game_pk"].isin(frozen)]
+        if todo.empty:
+            return
+        players = PR.load_player_games(BOX_DIR, first=int(slate["season"].min()) - 5)
+        try:
+            from src.injuries import fetch_injuries
+            inj = fetch_injuries()
+        except Exception as exc:
+            print(f"WARNING: no injury list ({exc}); props keep everyone from each team's last game")
+            inj = None
+        fresh = PR.predict_props(players, todo, inj)
+        props = fresh
+        if frozen and path.exists():
+            prev = pd.read_csv(path)
+            props = pd.concat([prev[prev["game_pk"].isin(frozen)], props], ignore_index=True)
+        props.to_csv(path, index=False)
+        n_g = int((props["position"] == "G").sum())
+        print(f"Wrote {path} ({len(props) - n_g} skaters, {n_g} goalies)")
+        write_prop_prices(fresh, todo, target_day, out_path, frozen, log_path)
+    except Exception as exc:
+        print(f"WARNING: player props failed ({type(exc).__name__}: {exc})")
+
+
+def write_prop_prices(props: pd.DataFrame, todo: pd.DataFrame, target_day: pd.Timestamp, out_path, frozen: set,
+                      log_path) -> None:
+    """DraftKings prop prices (ESPN) joined to the projections -> prop_prices_<date>.csv, and every
+    snapshot appended to prop_odds_log.csv so the props model can later be scored against the market
+    (opening vs closing prices, and model vs market). Games under way keep their earlier rows."""
+    path = Path(out_path).with_name(f"prop_prices_{target_day.date()}.csv")
+    try:
+        book = fetch_espn_props(todo, target_day)
+    except Exception as exc:
+        print(f"WARNING: no prop prices ({type(exc).__name__}: {exc})")
+        return
+    run_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    priced = PR.attach_prices(props, book).assign(fetched_utc=run_utc)
+    if log_path and len(priced):
+        log = Path(log_path).with_name("prop_odds_log.csv")
+        priced.to_csv(log, mode="a", header=not log.exists(), index=False)
+    if frozen and path.exists():
+        prev = pd.read_csv(path)
+        priced = pd.concat([prev[prev["game_pk"].isin(frozen)], priced], ignore_index=True)
+    priced.to_csv(path, index=False)
+    print(f"Wrote {path} ({len(priced)} prices for {priced['playerId'].nunique() if len(priced) else 0} players; "
+          f"{len(book)} offered)")
 
 
 def load_starters(path):
@@ -190,6 +277,7 @@ def main(argv=None):
     parser.add_argument("--starters", type=str, default="auto",
                         help="'auto' (default): Daily Faceoff + ESPN starters; 'none': project from recent "
                              "usage; or a CSV game_pk,home_goalie_id,away_goalie_id (takes precedence over ESPN)")
+    parser.add_argument("--no-props", action="store_true", help="skip player prop projections")
     parser.add_argument("--out", type=str, default="outputs/predictions_tomorrow.csv")
     args = parser.parse_args(argv)
 
@@ -227,7 +315,7 @@ def main(argv=None):
         for col in ("provider", "updated", "other_name"):
             slate[f"goalie_{col}_{side}"] = slate["game_pk"].map(src[col]) if len(src) and col in src else None
     if not args.no_market:
-        slate = add_market(slate)
+        slate = add_market(slate, target_day)
     slate, frozen = freeze_started(slate, args.out)
     if frozen:
         print(f"Kept the earlier pre-game rows for {len(frozen)} game(s) already under way")
@@ -235,9 +323,12 @@ def main(argv=None):
     slate.to_csv(args.out, index=False)
     if args.log:
         append_log(slate[~slate["game_pk"].isin(frozen)], args.log)
+    if not args.no_props:
+        write_props(slate, target_day, args.out, frozen, args.log)
     show = slate[[c for c in ["game_pk", "away_team", "home_team", "pred_home_win_prob", "market_home",
                               "pred_home_win_prob_blend", "pred_total_goals", "ou_line",
-                  "goalie_name_home", "goalie_source_home", "goalie_name_away", "goalie_source_away", "already_final"]
+                  "goalie_name_home", "goalie_source_home", "goalie_name_away", "goalie_source_away", "already_final",
+            "odds_source"]
                  if c in slate]]
     print(show.round(3).to_string(index=False))
     print(f"Wrote {args.out} ({len(slate)} games, trained on {slate['n_train_games'].iloc[0]})")

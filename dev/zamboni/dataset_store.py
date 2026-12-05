@@ -110,26 +110,3 @@ class HFZamboniStore:
             combined = new_df.drop_duplicates(subset=["query"], keep="last")
         combined.to_parquet(self.golden_path, index=False)
         return len(combined)
-
-    def sync_to_huggingface(self, commit_message: str = "Sync Agent Zamboni trajectory logs and golden Q&A") -> bool:
-        """Uploads local `golden_qa.parquet` and `interaction_logs.parquet` to `jjerlee/nhl-analytics`."""
-        if not self.token:
-            return False
-        try:
-            from huggingface_hub import HfApi
-            api = HfApi(token=self.token)
-            for local_p, remote_name in [
-                (self.golden_path, "insights/zamboni/golden_qa.parquet"),
-                (self.logs_path, "insights/zamboni/interaction_logs.parquet"),
-            ]:
-                if local_p.exists():
-                    api.upload_file(
-                        path_or_fileobj=str(local_p),
-                        path_in_repo=remote_name,
-                        repo_id=HF_DATASET_REPO,
-                        repo_type="dataset",
-                        commit_message=commit_message,
-                    )
-            return True
-        except Exception:
-            return False

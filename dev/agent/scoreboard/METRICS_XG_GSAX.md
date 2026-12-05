@@ -113,7 +113,7 @@ Running `uv run python src/data/apinhle/data_proc_xg.py` enriches:
 6. **`latest/player/{year}_player.csv`**: Adds season-to-date (rolling for active season, finalized for completed seasons) skater (`ixg`, `ixg_per_game`, `goals_above_expected`, `fenwick_attempts`, `hd_shots`, `hd_goals`, `md_shots`, `ld_shots`, `rebound_shots`) and goalie (`xga`, `gsax`, `xsave_pct`, `dsave_pct`, `hd_sa`, `hd_ga`, `hd_save_pct`) aggregates.
 
 ### 4.2 Hugging Face Dataset (`jjerlee/nhl-analytics`) `measurement/` Tables
-Synchronized via `uv run python deploy/huggingface/sync_dataset.py --target all`:
+Built locally by `python deploy/huggingface/bootstrap_dataset.py` (uploads to Hugging Face were removed):
 - **`measurement/player/player_season.parquet`**:
   - Unified player-season table across all seasons (`2013–2026`).
   - Contains `season_status` (`in_progress` for the active rolling season; `completed` for finalized seasons) and `is_season_final` (`bool`).

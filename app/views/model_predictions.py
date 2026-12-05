@@ -1,6 +1,8 @@
 """Model predictions: the packages/nhl_model slate output, anchored to the betting market.
 
-Reads outputs/predictions_<YYYY-MM-DD>.csv (written by predict_tomorrow.py / run_local.ps1). Newer files
+Reads outputs/predictions_<YYYY-MM-DD>.csv (written by predict_tomorrow.py / run_local.ps1), and
+outputs/props_<YYYY-MM-DD>.csv and prop_prices_<YYYY-MM-DD>.csv for the Player props tab (src/props.py, src/espn_odds.py;
+backtest in props_card.json). Newer files
 carry the DraftKings line captured when the prediction ran; older ones fall back to
 latest/box/<season>_odds_US.csv. Backtest numbers come from packages/nhl_model/nhl_model/model_card.json,
 which scripts/backtest.py rewrites, so nothing quoted here goes stale.
@@ -26,6 +28,9 @@ OUT_DIR = os.path.join(ROOT, "outputs")
 PKG = os.path.join(ROOT, "packages", "nhl_model", "nhl_model")
 PREDICT = os.path.join(PKG, "scripts", "predict_tomorrow.py")
 CARD = os.path.join(PKG, "model_card.json")
+PROPS_CARD = os.path.join(PKG, "props_card.json")
+PROP_STATS = {"sog": "Shots on goal", "points": "Points", "goals": "Goals", "assists": "Assists",
+              "blockedShots": "Blocked shots", "saves": "Goalie saves"}
 BOX = os.path.join(ROOT, "latest", "box")
 LOG = os.path.join(OUT_DIR, "prediction_log.csv")
 FLAG_GAP = 0.08  # model-vs-market gaps this large have historically been mostly noise / missing news
@@ -84,12 +89,19 @@ def load_injuries() -> pd.DataFrame:
         return pd.DataFrame()
 
 
-def load_card() -> dict:
+def load_card(path: str = CARD) -> dict:
     try:
-        with open(CARD) as f:
+        with open(path) as f:
             return json.load(f)
     except Exception:
         return {}
+
+
+def _fair(p):
+    """Probability -> American price with no margin."""
+    if pd.isna(p) or not 0 < p < 1:
+        return ""
+    return f"{-100 * p / (1 - p):+.0f}" if p >= 0.5 else f"+{100 * (1 - p) / p:.0f}"
 
 
 def run_predictions(day: str) -> str:
@@ -237,7 +249,7 @@ def reset_view():
 # This page is a wide table; the rest of the app stays centered.
 st.set_page_config(page_title="Model Predictions · Rinklytics", page_icon="🏒")  # layout: set in app.py
 
-card = load_card()
+card = load_card(CARD)
 w_model = float(card.get("blend_weight_model", 0.1))
 w_tot = float(card.get("blend_weight_totals", 0.0))
 today = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
@@ -326,6 +338,8 @@ upd = pd.to_datetime(df["odds_updated_utc"].dropna(), utc=True, errors="coerce")
 srcs = pd.concat([df.get("goalie_source_home", pd.Series(dtype=str)),
                   df.get("goalie_source_away", pd.Series(dtype=str))])
 n_lines = int(df["market_home"].notna().sum())
+if "odds_source" in df and df["odds_source"].notna().any():
+    market_src += " via " + " and ".join(sorted(df["odds_source"].dropna().str.split(" \\(").str[0].unique()))
 st.caption(
     (f"{n_lines} of {len(df)} games have a DraftKings line, " if n_lines < len(df) else "DraftKings line ")
     + f"{market_src}"
@@ -345,8 +359,10 @@ with st.container(horizontal=True, wrap=True, gap="small"):
               help="Daily Faceoff + ESPN. The goalie watch rechecks every 30 min until the last puck drop and "
                    "re-runs the slate when a starter changes. Picks need both goalies confirmed.")
 
-tab_slate, tab_fav, tab_picks, tab_inj, tab_quality = st.tabs(
-    ["Slate", f"Favorites & value ({n_callouts})", f"Top picks ({len(picks)})", f"Injuries{' ⚠' if df['flagged'].any() else ''}", "Model quality"])
+props_path = os.path.join(OUT_DIR, f"props_{day}.csv")
+tab_slate, tab_fav, tab_picks, tab_props, tab_inj, tab_quality = st.tabs(
+    ["Slate", f"Favorites & value ({n_callouts})", f"Top picks ({len(picks)})", "Player props",
+     f"Injuries{' ⚠' if df['flagged'].any() else ''}", "Model quality"])
 
 # ── Slate ─────────────────────────────────────────────────────────────────────────────────────────
 EDGE_COLS = ["Model − market", "Over: model − market"]
@@ -512,7 +528,8 @@ def _callout_table(t):
 
 with tab_fav:
     if cand.empty:
-        st.info("No DraftKings prices on this slate, so nothing can be tagged.")
+        st.info("No DraftKings prices on this slate, so nothing can be tagged. Re-run predictions from ⚙ Settings "
+                "to fetch them.")
     else:
         for col, market, title in zip(st.columns(2), ("Moneyline", "Total"), ("Moneylines", "Game totals")):
             d = co[market]
@@ -560,7 +577,8 @@ def _picks_table(t):
 
 with tab_picks:
     if cand.empty:
-        st.info("No DraftKings prices on this slate, so nothing can be screened.")
+        st.info("No DraftKings prices on this slate, so nothing can be screened. Re-run predictions from ⚙ Settings: "
+                "the run takes prices from the NHL feed, or from ESPN when the NHL feed has not posted the slate yet.")
     else:
         if len(picks):
             st.markdown(f"**{len(picks)} side{'s' if len(picks) > 1 else ''} clear the screen**, best EV first.")
@@ -621,6 +639,123 @@ with tab_picks:
                 st.caption("Replayed walk-forward: each season uses blend weights fitted on earlier seasons only.")
 
 # ── Injuries ──────────────────────────────────────────────────────────────────────────────────────
+# ── Player props ──────────────────────────────────────────────────────────────────────────────────
+with tab_props:
+    prices_path = os.path.join(OUT_DIR, f"prop_prices_{day}.csv")
+    if not os.path.exists(props_path):
+        st.info("No player props for this slate. predict_tomorrow.py writes outputs/props_<date>.csv "
+                "(re-run the slate from ⚙ Settings).")
+    else:
+        pr = pd.read_csv(props_path)
+        px = pd.read_csv(prices_path) if os.path.exists(prices_path) else pd.DataFrame()
+        view = "Projections"
+        if len(px):
+            view = st.segmented_control("Props view", ["DraftKings lines", "Projections"], default="DraftKings lines",
+                                        required=True, key=K("prop_view"), label_visibility="collapsed")
+        games = (pr.drop_duplicates("game_pk").assign(
+            label=lambda d: np.where(d["teamloc"] == "home", d["opp"] + " @ " + d["team"], d["team"] + " @ " + d["opp"]))
+            .set_index("game_pk")["label"])
+        avail = [s for s in PROP_STATS if f"{s}_mean" in pr]
+        if view == "DraftKings lines":
+            avail = [s for s in avail if s in set(px["stat"])]
+        with st.container(horizontal=True, wrap=True, vertical_alignment="bottom", gap="small"):
+            stat = st.selectbox("Stat", avail, format_func=PROP_STATS.get, key=K("prop_stat"), width=170)
+            if view == "Projections":
+                lines = sorted(float(c.split("_o")[-1]) for c in pr.columns if c.startswith(f"p_{stat}_o"))
+                line = st.selectbox("Line (over)", lines, index=len(lines) // 2, key=K("prop_line_" + stat),
+                                    width=120, format_func=lambda v: f"{v:g}")
+            else:
+                market = st.selectbox("Markets", ["Over/under", "All"], key=K("prop_mkt"), width=140,
+                                      help="Over/under = two-sided lines, priced both ways, so the margin can be "
+                                           "taken out. All adds one-sided 'N+' and anytime-goal prices, whose "
+                                           "implied % still includes DraftKings' margin.")
+            game = st.selectbox("Game", ["All games"] + list(games.index), key=K("prop_game"), width=200,
+                                format_func=lambda g: g if g == "All games" else games.get(g, str(g)))
+            who = st.text_input("Player", key=K("prop_who"), placeholder="search", width=170)
+
+        if view == "DraftKings lines":
+            t = px[px["stat"] == stat]
+            if market == "Over/under" and t["two_sided"].astype(bool).any():
+                t = t[t["two_sided"].astype(bool)]
+            elif market == "Over/under":
+                st.caption(f"DraftKings has no over/under line for {PROP_STATS[stat].lower()}; showing its "
+                           "one-sided prices (margin included in Market %).")
+            if game != "All games":
+                t = t[t["game_pk"] == game]
+            if who:
+                t = t[t["name"].fillna("").str.contains(who, case=False, regex=False)]
+            ev = t[["ev_over", "ev_under"]].max(axis=1)
+            side = np.where(t["ev_under"].fillna(-9) > t["ev_over"], "Under", "Over")
+            t = t.assign(best_ev=ev, side=side).sort_values(["best_ev"], ascending=False)
+            fmt = lambda v: "" if pd.isna(v) else f"{int(v):+d}"
+            moved = np.where(t["over_open"].notna() & (t["over_open"] != t["over_price"]),
+                             t["over_open"].map(fmt) + " → " + t["over_price"].map(fmt), "")
+            st.dataframe(pd.DataFrame({
+                "Player": t["name"], "Team": t["team"], "Pos": t["position"], "Line": t["line"].map(lambda v: f"o{v:g}"),
+                "Over": t["over_price"].map(fmt), "Under": t["under_price"].map(fmt),
+                "Market %": (100 * t["p_over_market"]).round(1), "Model %": (100 * t["p_over_model"]).round(1),
+                "Gap": (100 * t["edge"]).round(1), "Projection": t["model_mean"].round(2),
+                "Model side": t["side"], "Model EV %": (100 * t["best_ev"]).round(1), "Over moved": moved}),
+                hide_index=True, width="stretch", height=min(35 * (len(t) + 1) + 3, 600),
+                column_config={
+                    "Market %": st.column_config.NumberColumn(
+                        format="%.1f%%", help="DraftKings' P(over). Over/under lines: margin removed (both prices "
+                                              "scaled to 100%). One-sided lines: margin included."),
+                    "Model %": st.column_config.ProgressColumn("Model %", format="%.1f%%", min_value=0, max_value=100,
+                                                               help="Model P(over) at this line"),
+                    "Gap": st.column_config.NumberColumn(format="%+.1f", help="Model % minus Market %, points"),
+                    "Model EV %": st.column_config.NumberColumn(
+                        format="%+.1f", help="Model P x decimal price - 1, for the side the model prefers. "
+                                             "Not validated against results yet (see below)."),
+                    "Over moved": st.column_config.TextColumn(help="Opening over price → current")})
+            upd = pd.to_datetime(px.get("fetched_utc"), utc=True, errors="coerce").dropna()
+            two = px[px["two_sided"].astype(bool)]
+            bias = 100 * two["edge"].mean() if len(two) else float("nan")
+            st.caption(
+                f"DraftKings via ESPN{', fetched ' + upd.max().tz_convert('America/New_York').strftime('%I:%M %p').lstrip('0') + ' ET' if len(upd) else ''}"
+                f" · {px['playerId'].nunique()} players · no blocked-shots market is offered. "
+                f"**These are not picks.** The props model has a backtest against a naive projection, not against "
+                f"these prices. On this slate it sits {abs(bias):.1f} points {'below' if bias < 0 else 'above'} the "
+                f"market on overs on average, which tilts EV toward one side; that could be the book shading overs "
+                f"or the model being off, and only results will tell. Every run is logged to "
+                f"outputs/prop_odds_log.csv so the model can be scored against these prices once games are played.")
+        else:
+            t = pr[pr["position"] == "G"] if stat == "saves" else pr[pr["position"] != "G"]
+            if game != "All games":
+                t = t[t["game_pk"] == game]
+            if who:
+                t = t[t["name"].fillna("").str.contains(who, case=False, regex=False)]
+            pcol = f"p_{stat}_o{line:g}" if f"p_{stat}_o{line:g}" in t else f"p_{stat}_o{line}"
+            t = t.dropna(subset=[f"{stat}_mean"]).sort_values(pcol, ascending=False)
+            note = t["goalie_source"] if stat == "saves" else t["injury_status"]
+            st.dataframe(pd.DataFrame({
+                "Player": t["name"], "Team": t["team"], "Opp": t["opp"], "Pos": t["position"],
+                "TOI": t["proj_toi"].round(1), "Projection": t[f"{stat}_mean"].round(2),
+                f"P(over {line:g})": (100 * t[pcol]).round(1), "Fair price": t[pcol].map(_fair),
+                ("Starter" if stat == "saves" else "Status"): note.fillna("")}),
+                hide_index=True, width="stretch", height=min(35 * (len(t) + 1) + 3, 600),
+                column_config={f"P(over {line:g})": st.column_config.ProgressColumn(
+                    f"P(over {line:g})", format="%.1f%%", min_value=0, max_value=100),
+                    "TOI": st.column_config.NumberColumn("Proj. TOI", help="Minutes: average of recent and longer-run ice time"),
+                    "Fair price": st.column_config.TextColumn(help="American price with no bookmaker margin")}
+                | ({"TOI": None} if stat == "saves" else {}))
+            pc = load_card(PROPS_CARD)
+            ln = [r for r in pc.get("lines", []) if r["stat"] == stat and abs(r["line"] - line) < 1e-9]
+            if ln:
+                n = sum(r["n"] for r in ln)
+                avg = lambda k: sum(r[k] * r["n"] for r in ln) / n
+                lab = lambda y: f"{y}-{(y + 1) % 100:02d}"
+                st.caption(
+                    f"Walk-forward backtest, {lab(min(r['season'] for r in ln))} to {lab(max(r['season'] for r in ln))} "
+                    f"({n:,} {'starts' if stat == 'saves' else 'player-games'}): over {line:g} hit "
+                    f"{100 * avg('actual_rate'):.1f}% vs {100 * avg('model_p'):.1f}% projected; log loss "
+                    f"{avg('model_logloss'):.4f} vs {avg('naive_logloss'):.4f} for a naive recent-average projection.")
+            st.caption("Fair price = the model's probability with no margin; compare it with the DraftKings lines "
+                       "view. Not picks. Lineups are each team's last game minus ESPN Out/IR, so late scratches "
+                       "are missed. "
+                       + ("Saves assume the listed starter plays the full game; a pulled goalie lands under."
+                          if stat == "saves" else ""))
+
 with tab_inj:
     flagged = df[df["flagged"]]
     slate_teams = sorted(set(df["home_team"]) | set(df["away_team"]))

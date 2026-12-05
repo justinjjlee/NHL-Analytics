@@ -1,20 +1,13 @@
 #!/usr/bin/env python3
 """
-NHL Analytics - Hugging Face Dataset Initialization & Bootstrap Script
+NHL Analytics - local dashboard table builder
 
-This script consolidates historical NHL data across all available seasons
-into unified, high-performance Apache Parquet panel datasets and uploads them
-to a public or private Hugging Face Dataset repository.
+Consolidates historical NHL data across all available seasons into Apache Parquet panel tables in
+deploy/huggingface/staging_data (same layout as the public Hugging Face dataset), which the locally hosted
+dashboard reads through RINKLYTICS_DATA_DIR (see run_local.ps1). Uploading to Hugging Face was removed.
 
 Usage:
-    # 1. Compile locally and upload to Hugging Face
-    uv run --with huggingface_hub python deploy/huggingface/bootstrap_dataset.py --repo "jjerlee/nhl-analytics"
-
-    # 2. Dry run: Compile locally only (without upload)
-    python deploy/huggingface/bootstrap_dataset.py --skip-upload
-
-    # 3. Using Hugging Face CLI for the upload stage:
-    python deploy/huggingface/bootstrap_dataset.py --use-cli --repo "jjerlee/nhl-analytics"
+    python deploy/huggingface/bootstrap_dataset.py
 """
 
 import argparse
@@ -242,24 +235,6 @@ print(dataset[0])
 # -----------------------------------------------------------------------------
 # CREDENTIAL RESOLUTION
 # -----------------------------------------------------------------------------
-
-def get_hf_token() -> Optional[str]:
-    """Retrieves the Hugging Face access token from environment or local .env."""
-    token = os.environ.get("HF_TOKEN") or os.environ.get("rinklytics")
-    if token:
-        return token.strip().strip('"').strip("'")
-
-    env_path = get_repo_root() / ".env"
-    if env_path.exists():
-        try:
-            for line in env_path.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if line.startswith("HF_TOKEN=") or line.startswith("rinklytics="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-        except Exception:
-            pass
-    return None
-
 
 # -----------------------------------------------------------------------------
 # DATA TRANSFORMATION FUNCTIONS
@@ -909,24 +884,17 @@ def build_measurement_action_hits_panels(repo_root: Path, hits_dir: Path):
 
 def bootstrap(
     repo_id: str,
-    token: Optional[str] = None,
     staging_dir: Optional[Path] = None,
-    skip_upload: bool = False,
-    use_cli: bool = False,
-    is_private: bool = False,
-    commit_message: str = "Update NHL Analytics longitudinal panel dataset"
 ):
     repo_root = get_repo_root()
     staging_root = staging_dir or (repo_root / "deploy" / "huggingface" / "staging_data")
     data_dir = staging_root / "data"
 
     print("\n" + "=" * 70)
-    print("🚀 NHL ANALYTICS — HUGGING FACE DATASET BOOTSTRAP PIPELINE")
+    print("🚀 NHL ANALYTICS — LOCAL DASHBOARD TABLES")
     print("=" * 70)
     print(f"Repository Root: {repo_root}")
     print(f"Staging Directory: {staging_root}")
-    print(f"Target HF Dataset: {repo_id}")
-    print(f"Skip Upload: {skip_upload} | Use HF CLI: {use_cli}")
     print("-" * 70)
 
     # 1. Clean Staging Directory
@@ -986,91 +954,13 @@ def bootstrap(
     total_size = sum(f.stat().st_size for f in staging_root.rglob("*") if f.is_file())
     print(f"📊 Staged Payload Size: {total_size / (1024 * 1024):.1f} MB across {len(list(staging_root.rglob('*')))} files.")
 
-    if skip_upload:
-        print("\n✅ Skipping upload as requested (--skip-upload). Staged files remain in:")
-        print(f"   {staging_root}")
-        return
-
-    # 4. Upload to Hugging Face
-    resolved_token = token or get_hf_token()
-    if not resolved_token:
-        print("\n❌ Error: Hugging Face access token not found.")
-        print("   Set HF_TOKEN in your environment or add rinklytics=<token> in .env.")
-        sys.exit(1)
-
-    print("\n" + "-" * 70)
-    print(f"🌐 Initiating Upload to Hugging Face Dataset: {repo_id}...")
-    print("-" * 70)
-
-    if use_cli:
-        # Upload via huggingface-cli
-        cli_cmd = [
-            "huggingface-cli", "upload",
-            repo_id,
-            str(staging_root),
-            ".",
-            "--repo-type", "dataset",
-            "--token", resolved_token
-        ]
-        print(f"Running command: {' '.join(cli_cmd[:4])} ...")
-        res = subprocess.run(cli_cmd)
-        if res.returncode != 0:
-            print("\n❌ huggingface-cli upload returned non-zero exit code. Falling back to HfApi...")
-            _upload_via_api(repo_id, resolved_token, staging_root, is_private, commit_message)
-        else:
-            print(f"\n🎉 SUCCESS! Dataset published at: https://huggingface.co/datasets/{repo_id}")
-    else:
-        _upload_via_api(repo_id, resolved_token, staging_root, is_private, commit_message)
-
-
-def _upload_via_api(repo_id: str, token: str, staging_root: Path, is_private: bool, commit_message: str = "Update NHL Analytics longitudinal panel dataset"):
-    """Uploads directory via Python huggingface_hub HfApi."""
-    try:
-        from huggingface_hub import HfApi
-    except ImportError:
-        print("❌ huggingface_hub is required. Install with: pip install huggingface_hub")
-        print("Or run via: uv run --with huggingface_hub python deploy/huggingface/bootstrap_dataset.py")
-        sys.exit(1)
-
-    api = HfApi(token=token)
-    user = api.whoami()
-    print(f"Authenticated as: {user.get('name', 'Unknown User')}")
-
-    print(f"Ensuring repository exists ({repo_id})...")
-    api.create_repo(repo_id=repo_id, repo_type="dataset", private=is_private, exist_ok=True)
-
-    print(f"Uploading files from {staging_root} in an atomic commit...")
-    api.upload_folder(
-        folder_path=str(staging_root),
-        repo_id=repo_id,
-        repo_type="dataset",
-        commit_message=commit_message,
-        delete_patterns=["data/playbyplay/*"]
-    )
-
-    print("\n" + "=" * 70)
-    print(f"🎉 SUCCESS! Dataset published successfully at:")
-    print(f"   👉 https://huggingface.co/datasets/{repo_id}")
-    print("=" * 70)
+    print(f"\n✅ Tables built in {staging_root} (no upload).")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Bootstrap and upload NHL Analytics panel datasets to Hugging Face.")
-    parser.add_argument("--repo", default=os.environ.get("HF_DATASET_REPO") or "jjerlee/nhl-analytics", help="Target Hugging Face Dataset repo ID (default: jjerlee/nhl-analytics)")
-    parser.add_argument("--token", default=None, help="Hugging Face access token (defaults to HF_TOKEN env variable)")
+    parser = argparse.ArgumentParser(description="Build the dashboard's local Parquet tables.")
+    parser.add_argument("--repo", default="jjerlee/nhl-analytics", help="Dataset name written into the generated card")
     parser.add_argument("--staging-dir", default=None, type=Path, help="Custom local staging directory")
-    parser.add_argument("--skip-upload", action="store_true", help="Compile tables locally without uploading")
-    parser.add_argument("--use-cli", action="store_true", help="Upload using huggingface-cli subprocess")
-    parser.add_argument("--private", action="store_true", help="Create the dataset repository as private")
-    parser.add_argument("--message", default="Update NHL Analytics longitudinal panel dataset with rosters and shifts", help="Git commit message for the upload")
-
+    parser.add_argument("--skip-upload", action="store_true", help=argparse.SUPPRESS)  # old flag; nothing is uploaded
     args = parser.parse_args()
-    bootstrap(
-        repo_id=args.repo,
-        token=args.token,
-        staging_dir=args.staging_dir,
-        skip_upload=args.skip_upload,
-        use_cli=args.use_cli,
-        is_private=args.private,
-        commit_message=args.message
-    )
+    bootstrap(repo_id=args.repo, staging_dir=args.staging_dir)
