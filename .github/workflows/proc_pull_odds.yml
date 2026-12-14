@@ -2,15 +2,23 @@ name: NHL API pull data for betting odds
 
 on:
   schedule:
-    # Runs twice daily during hockey season (18:00 UTC for afternoon/early East games,
-    # 23:30 UTC for evening East & West games). Pre-game deduplication ensures in-game
-    # snapshots never overwrite pre-game closing lines.
-    - cron: '0 18 * 1-6,9-12 *'
-    - cron: '30 23 * 1-6,9-12 *'
+    # Runs 3x daily during hockey season on off-peak minutes to absorb GitHub Actions
+    # cron queue delays (which can lag 6-12h) and capture pre-game lines before puck drop:
+    #   - 12:17 UTC: early buffer (even with heavy cron lag, lands before evening puck drop)
+    #   - 17:23 UTC: pre-matinee / afternoon East refresh
+    #   - 22:41 UTC: closing-line snapshot before evening East & West games
+    # Pre-game deduplication ensures post-puck-drop snapshots never overwrite pre-game lines.
+    - cron: '17 12 * 1-6,9-12 *'
+    - cron: '23 17 * 1-6,9-12 *'
+    - cron: '41 22 * 1-6,9-12 *'
   push:
     branches:
       - main
   workflow_dispatch:
+
+concurrency:
+  group: nhl-odds-update
+  cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
