@@ -37,6 +37,16 @@ def test_qualifies_only_inside_the_news_filter_with_known_goalies():
         assert not proj["qualifies"].any() and "goalie" in proj.loc[0, "status"]
     fin = P.candidates(slate(pred_home_win_prob=0.57, already_final=True), w_ml=0.9, w_tot=0.0)
     assert not fin["qualifies"].any()
+    live = P.candidates(slate(pred_home_win_prob=0.57, started=True), w_ml=0.9, w_tot=0.0)
+    assert not live["qualifies"].any() and (live["status"] == "game already started").all()
+
+
+def test_started_games_leave_picks_and_callouts_together():
+    """A tag on a game in progress would sit on Favorites & value while Top picks dropped it."""
+    row = dict(market_home=0.70, pred_home_win_prob=0.76, dk_home=-230, dk_away=190)
+    assert list(P.callouts(P.candidates(slate(**row), 0.1, 0.0))["Moneyline"]["favorites"]["pick"]) == ["CAR ML"]
+    co = P.callouts(P.candidates(slate(started=True, **row), 0.1, 0.0))
+    assert all(d[k].empty for d in co.values() for k in d)
 
 
 def test_missing_prices_are_skipped():
