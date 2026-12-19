@@ -13,6 +13,8 @@ fi
 auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
 git config --local "http.${GITHUB_SERVER_URL}/.extraheader" "AUTHORIZATION: basic $auth"
 git fetch origin main
+# Reconcile main again in case it changed during collection.
+git merge --no-edit origin/main
 
 if git merge-base --is-ancestor HEAD origin/main; then
   echo "No data changes to publish"
