@@ -43,7 +43,8 @@ class DataBranchTests(unittest.TestCase):
         self.run_cmd(self.seed, "git", "config", "user.name", "Test")
         self.run_cmd(self.seed, "git", "config", "user.email", "test@example.com")
         (self.seed / "data.csv").write_text("initial\n")
-        self.run_cmd(self.seed, "git", "add", "data.csv")
+        (self.seed / "other.csv").write_text("initial\n")
+        self.run_cmd(self.seed, "git", "add", "data.csv", "other.csv")
         self.run_cmd(self.seed, "git", "commit", "-m", "Initial")
         self.run_cmd(self.seed, "git", "remote", "add", "origin", str(self.origin))
         self.run_cmd(self.seed, "git", "push", "-u", "origin", "main")
@@ -110,6 +111,39 @@ class DataBranchTests(unittest.TestCase):
         result = self.prepare(second, check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("CONFLICT", result.stdout)
+
+    def test_merges_new_main_without_dropping_pending_outputs(self):
+        first = self.checkout("first")
+        self.prepare(first)
+        (first / "pending.csv").write_text("pending data\n")
+        self.run_cmd(first, "git", "add", "pending.csv")
+        self.publish(first)
+
+        (self.seed / "other.csv").write_text("main update\n")
+        self.run_cmd(self.seed, "git", "add", "other.csv")
+        self.run_cmd(self.seed, "git", "commit", "-m", "Main update")
+        self.run_cmd(self.seed, "git", "push")
+        second = self.checkout("second")
+        self.prepare(second)
+        self.assertEqual((second / "pending.csv").read_text(), "pending data\n")
+        self.assertEqual((second / "other.csv").read_text(), "main update\n")
+        self.env["GH_PR_EXISTS"] = "1"
+        self.publish(second)
+
+    def test_discards_unstaged_outputs_before_merging_new_main(self):
+        collector = self.checkout("collector")
+        self.prepare(collector)
+        (collector / "data.csv").write_text("selected output\n")
+        (collector / "other.csv").write_text("unstaged output\n")
+        self.run_cmd(collector, "git", "add", "data.csv")
+
+        (self.seed / "other.csv").write_text("main update\n")
+        self.run_cmd(self.seed, "git", "add", "other.csv")
+        self.run_cmd(self.seed, "git", "commit", "-m", "Main update")
+        self.run_cmd(self.seed, "git", "push")
+        self.publish(collector)
+        self.assertEqual((collector / "data.csv").read_text(), "selected output\n")
+        self.assertEqual((collector / "other.csv").read_text(), "main update\n")
 
 
 if __name__ == "__main__":

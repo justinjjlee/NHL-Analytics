@@ -9,6 +9,8 @@ if ! git diff --cached --quiet; then
   git commit -m "$1"
 fi
 
+git restore --worktree -- .
+
 # Checkout credentials may have expired during a long collection run.
 auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
 git config --local "http.${GITHUB_SERVER_URL}/.extraheader" "AUTHORIZATION: basic $auth"

@@ -13,6 +13,10 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'latest/**'
+      - 'app/data/hit_eda/**'
+      - 'dev/decision_science/impact_of_hits/data/**'
   workflow_dispatch:
 
 env:
@@ -27,20 +31,15 @@ jobs:
     runs-on: ubuntu-24.04
     environment: data-collection
 
-    steps:
-    - name: Create GitHub App token
-      id: app-token
-      uses: actions/create-github-app-token@v2
-      with:
-        app-id: ${{ vars.DATA_COLLECTION_APP_ID }}
-        private-key: ${{ secrets.DATA_COLLECTION_APP_PRIVATE_KEY }}
+    permissions:
+      contents: read
 
+    steps:
     - name: Checkout repository
       uses: actions/checkout@v4
       with:
         ref: main
         fetch-depth: 0
-        token: ${{ steps.app-token.outputs.token }}
 
     - name: Prepare data branch
       run: bash .github/scripts/prepare-data-branch.sh

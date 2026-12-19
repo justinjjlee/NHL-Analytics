@@ -8,6 +8,10 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'latest/**'
+      - 'app/data/hit_eda/**'
+      - 'dev/decision_science/impact_of_hits/data/**'
   workflow_dispatch:
 
 env:
