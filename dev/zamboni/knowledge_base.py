@@ -482,8 +482,7 @@ def get_canonical_knowledge_chunks() -> List[KnowledgeChunk]:
                 "app/views/home.py",
                 "app/views/zamboni.py",
                 "app/exe/data_loader.py",
-                "deploy/huggingface/sync_dataset.py",
-                "deploy/huggingface/spaces_rinklytics.py",
+                "deploy/huggingface/bootstrap_dataset.py",
                 "dev/zamboni/ZAMBONI_ARCHITECTURE_DESIGN.md",
             ],
             hf_dataset_tables=[

@@ -75,7 +75,7 @@ if (-not $NoRefresh) {
     & $Py -W ignore src\data\apinhle\repair_box_team.py
     Test-Step "repair_box_team"
     Write-Host "Building dashboard tables (deploy\huggingface\staging_data) ..."
-    & $Py -W ignore deploy\huggingface\bootstrap_dataset.py --skip-upload 2>$null | Select-String -Pattern "Error|Traceback|Skipping upload"
+    & $Py -W ignore deploy\huggingface\bootstrap_dataset.py 2>$null | Select-String -Pattern "Error|Traceback|Tables built"
     Test-Step "bootstrap_dataset"
 }
 

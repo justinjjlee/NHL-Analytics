@@ -31,7 +31,7 @@ The platform operates across four coordinated environments:
 │                   GitHub Actions Automation & CI/CD                    │
 │   • Scrapes raw box scores, odds, player logs, and play-by-play events │
 │   • Commits incremental updates to latest/ repository files            │
-│   • Deduplicates & synchronizes typed Parquet panels to Hugging Face   │
+│   • Builds typed Parquet panels for the dashboard (local, no upload)  │
 └──────────────────┬──────────────────────────────────┬──────────────────┘
                    │                                  │
                    ▼                                  ▼
@@ -59,7 +59,7 @@ The platform operates across four coordinated environments:
 | **Interactive Dashboard** | [**Hugging Face Spaces (`jjerlee/rinklytics`)**](https://huggingface.co/spaces/jjerlee/rinklytics) | Live Streamlit application streaming longitudinal data directly from Hugging Face Parquet tables with zero cold-start database overhead. |
 | **Public Data Lakehouse** | [**Hugging Face Datasets (`jjerlee/nhl-analytics`)**](https://huggingface.co/datasets/jjerlee/nhl-analytics) | Clean, typed multi-season panel datasets (2013–2026+) covering game box scores, US/CAN closing betting odds, player game appearances, play-by-play events, and physical hit sequences. |
 | **Big Data Engineering** | **Databricks Workspaces** | Distributed compute and ML pipelines for processing multi-million play-by-play sequences, training PyTorch state-space models, and out-of-core analytics via DuckDB. |
-| **Pipeline Automation** | **GitHub Actions Workflows** | Daily automated cron jobs that harvest NHL API endpoints, commit data to GitHub, and trigger atomic Parquet syncs to Hugging Face. |
+| **Pipeline Automation** | **GitHub Actions Workflows** | Daily automated cron jobs that harvest NHL API endpoints and commit data to GitHub. |
 
 ---
 
@@ -107,8 +107,6 @@ For in-depth specifications, architectural details, and research notebooks, refe
 | Guide / Resource | Description |
 | :--- | :--- |
 | [**`deploy/README.md`**](deploy/README.md) | Overview of deployment environments and container architecture. |
-| [**`deploy/huggingface/README.md`**](deploy/huggingface/README.md) | Complete guide to Hugging Face Spaces & Datasets synchronization engines and CI/CD triggers. |
-| [**`deploy/huggingface/huggingface_dataset.md`**](deploy/huggingface/huggingface_dataset.md) | Official Dataset Card, column dictionaries, schemas, and PyArrow/Polars loading examples. |
 | [**`deploy/local/README.md`**](deploy/local/README.md) | Docker & Docker Compose setup for local container testing on port 1901. |
 | [**`dev/decision_science/impact_of_hits/`**](dev/decision_science/impact_of_hits/) | Continuous-time State-Space Model and Kalman filter modeling the momentum effect of physical hits. |
 | [**`dev/player/player_draft/`**](dev/player/player_draft/) | Amateur draft lifecycle analysis, survival modeling, and NCAA prospect progression. |

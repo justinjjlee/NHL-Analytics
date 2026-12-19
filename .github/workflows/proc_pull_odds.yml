@@ -38,6 +38,14 @@ jobs:
         pip install -r src/requirements/requirements.txt
 
     - name: Run NHL Odds Data
+      # NHL feed + ESPN (no key). The Odds API is used only when the THE_ODDS_API_KEY secret is set
+      # (free tier: 500 credits/month; the default h2h,totals costs 2 per run, ~430/month at this schedule).
+      env:
+        THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
+        ODDS_API_MARKETS: ${{ vars.ODDS_API_MARKETS }}
+        # OddsPapi: live DraftKings + Pinnacle lines/props at most every 4 h (~186 of the free 250
+        # requests a month) and free closing prices for finished games (src/data/apinhle/oddspapi.py)
+        ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
       run: python src/data/apinhle/data_pull_box_odds.py
 
     - name: Configure Git
@@ -49,6 +57,7 @@ jobs:
       run: |
         git add latest/box/*_odds_*.csv
         git add latest/box/*_odds_*.json
+        git add latest/box/*_prop_odds.csv latest/box/oddspapi_*.csv latest/box/oddspapi_state.json 2>/dev/null || true
         if git diff --staged --quiet; then
           echo "No changes to commit"
           exit 0
@@ -60,15 +69,3 @@ jobs:
         fi
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-    - name: Sync updated betting odds to Hugging Face Dataset
-      env:
-        HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        HF_DATASET_REPO: ${{ vars.HF_DATASET_REPO }}
-        HF_SPACE_REPO: ${{ vars.HF_SPACE_REPO }}
-      run: |
-        if [ -z "$HF_TOKEN" ] || [ -z "$HF_DATASET_REPO" ]; then
-          echo "HF_TOKEN secret or HF_DATASET_REPO variable not configured, skipping Hugging Face dataset sync."
-          exit 0
-        fi
-        python deploy/huggingface/sync_dataset.py --repo "$HF_DATASET_REPO" --target odds

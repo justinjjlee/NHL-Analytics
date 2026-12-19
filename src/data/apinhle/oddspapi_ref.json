@@ -1,0 +1,1129 @@
+{
+ "_note": "OddsPapi v4 reference for the NHL (tournament 234): participantId -> NHL tricode, and the markets stored (from /v4/markets?sportId=15, December 2026). Regenerate if OddsPapi adds teams or market ids.",
+ "tournament_id": 234,
+ "teams": {
+  "1148725": "UTA",
+  "344158": "VGK",
+  "3675": "ANA",
+  "3676": "WPG",
+  "3677": "BOS",
+  "3678": "BUF",
+  "3679": "CGY",
+  "3680": "CAR",
+  "3681": "CHI",
+  "3682": "COL",
+  "3683": "CBJ",
+  "3684": "DAL",
+  "3685": "DET",
+  "3686": "EDM",
+  "3687": "FLA",
+  "3688": "LAK",
+  "3689": "MIN",
+  "3690": "MTL",
+  "3691": "WSH",
+  "3692": "VAN",
+  "3693": "TOR",
+  "3694": "TBL",
+  "3695": "STL",
+  "3696": "SJS",
+  "3697": "PIT",
+  "3699": "PHI",
+  "3700": "OTT",
+  "3701": "NYR",
+  "3703": "NYI",
+  "3704": "NJD",
+  "3705": "NSH",
+  "794340": "SEA"
+ },
+ "markets": {
+  "151": {
+   "kind": "ML",
+   "line": 0.0,
+   "outcomes": {
+    "151": "1",
+    "152": "2"
+   }
+  },
+  "153": {
+   "kind": "ML3",
+   "line": 0.0,
+   "outcomes": {
+    "155": "2",
+    "153": "1",
+    "154": "X"
+   }
+  },
+  "15118": {
+   "kind": "PROP:assists",
+   "line": 0.5,
+   "outcomes": {
+    "15119": "Under",
+    "15118": "Over"
+   }
+  },
+  "15120": {
+   "kind": "PROP:assists",
+   "line": 1.5,
+   "outcomes": {
+    "15120": "Over",
+    "15121": "Under"
+   }
+  },
+  "15122": {
+   "kind": "PROP:assists",
+   "line": 2.5,
+   "outcomes": {
+    "15122": "Over",
+    "15123": "Under"
+   }
+  },
+  "15124": {
+   "kind": "PROP:goals",
+   "line": 0.5,
+   "outcomes": {
+    "15125": "Under",
+    "15124": "Over"
+   }
+  },
+  "15126": {
+   "kind": "PROP:goals",
+   "line": 1.5,
+   "outcomes": {
+    "15126": "Over",
+    "15127": "Under"
+   }
+  },
+  "15128": {
+   "kind": "PROP:goals",
+   "line": 2.5,
+   "outcomes": {
+    "15129": "Under",
+    "15128": "Over"
+   }
+  },
+  "15130": {
+   "kind": "PROP:points",
+   "line": 0.5,
+   "outcomes": {
+    "15130": "Over",
+    "15131": "Under"
+   }
+  },
+  "15132": {
+   "kind": "PROP:points",
+   "line": 1.5,
+   "outcomes": {
+    "15132": "Over",
+    "15133": "Under"
+   }
+  },
+  "15134": {
+   "kind": "PROP:points",
+   "line": 2.5,
+   "outcomes": {
+    "15134": "Over",
+    "15135": "Under"
+   }
+  },
+  "15136": {
+   "kind": "PROP:sog",
+   "line": 0.5,
+   "outcomes": {
+    "15136": "Over",
+    "15137": "Under"
+   }
+  },
+  "15138": {
+   "kind": "PROP:sog",
+   "line": 1.5,
+   "outcomes": {
+    "15138": "Over",
+    "15139": "Under"
+   }
+  },
+  "15140": {
+   "kind": "PROP:sog",
+   "line": 2.5,
+   "outcomes": {
+    "15141": "Under",
+    "15140": "Over"
+   }
+  },
+  "15142": {
+   "kind": "PROP:sog",
+   "line": 3.5,
+   "outcomes": {
+    "15142": "Over",
+    "15143": "Under"
+   }
+  },
+  "15144": {
+   "kind": "PROP:sog",
+   "line": 4.5,
+   "outcomes": {
+    "15144": "Over",
+    "15145": "Under"
+   }
+  },
+  "15146": {
+   "kind": "PROP:sog",
+   "line": 5.5,
+   "outcomes": {
+    "15147": "Under",
+    "15146": "Over"
+   }
+  },
+  "15148": {
+   "kind": "PROP:sog",
+   "line": 6.5,
+   "outcomes": {
+    "15148": "Over",
+    "15149": "Under"
+   }
+  },
+  "15150": {
+   "kind": "PROP:sog",
+   "line": 7.5,
+   "outcomes": {
+    "15150": "Over",
+    "15151": "Under"
+   }
+  },
+  "15152": {
+   "kind": "PROP:sog",
+   "line": 8.5,
+   "outcomes": {
+    "15153": "Under",
+    "15152": "Over"
+   }
+  },
+  "15154": {
+   "kind": "TOTAL",
+   "line": 0.5,
+   "outcomes": {
+    "15155": "Under",
+    "15154": "Over"
+   }
+  },
+  "15156": {
+   "kind": "TOTAL",
+   "line": 1.0,
+   "outcomes": {
+    "15157": "Under",
+    "15156": "Over"
+   }
+  },
+  "15158": {
+   "kind": "TOTAL",
+   "line": 1.5,
+   "outcomes": {
+    "15158": "Over",
+    "15159": "Under"
+   }
+  },
+  "15160": {
+   "kind": "TOTAL",
+   "line": 2.0,
+   "outcomes": {
+    "15161": "Under",
+    "15160": "Over"
+   }
+  },
+  "15162": {
+   "kind": "TOTAL",
+   "line": 2.5,
+   "outcomes": {
+    "15162": "Over",
+    "15163": "Under"
+   }
+  },
+  "15164": {
+   "kind": "TOTAL",
+   "line": 3.0,
+   "outcomes": {
+    "15165": "Under",
+    "15164": "Over"
+   }
+  },
+  "15166": {
+   "kind": "TOTAL",
+   "line": 3.5,
+   "outcomes": {
+    "15167": "Under",
+    "15166": "Over"
+   }
+  },
+  "15168": {
+   "kind": "TOTAL",
+   "line": 4.0,
+   "outcomes": {
+    "15168": "Over",
+    "15169": "Under"
+   }
+  },
+  "15170": {
+   "kind": "TOTAL",
+   "line": 4.5,
+   "outcomes": {
+    "15170": "Over",
+    "15171": "Under"
+   }
+  },
+  "15172": {
+   "kind": "TOTAL",
+   "line": 5.0,
+   "outcomes": {
+    "15173": "Under",
+    "15172": "Over"
+   }
+  },
+  "15174": {
+   "kind": "TOTAL",
+   "line": 5.5,
+   "outcomes": {
+    "15174": "Over",
+    "15175": "Under"
+   }
+  },
+  "15176": {
+   "kind": "TOTAL",
+   "line": 6.0,
+   "outcomes": {
+    "15176": "Over",
+    "15177": "Under"
+   }
+  },
+  "15178": {
+   "kind": "TOTAL",
+   "line": 6.5,
+   "outcomes": {
+    "15179": "Under",
+    "15178": "Over"
+   }
+  },
+  "15180": {
+   "kind": "TOTAL",
+   "line": 7.0,
+   "outcomes": {
+    "15181": "Under",
+    "15180": "Over"
+   }
+  },
+  "15182": {
+   "kind": "TOTAL",
+   "line": 7.5,
+   "outcomes": {
+    "15182": "Over",
+    "15183": "Under"
+   }
+  },
+  "15184": {
+   "kind": "TOTAL",
+   "line": 8.0,
+   "outcomes": {
+    "15184": "Over",
+    "15185": "Under"
+   }
+  },
+  "15186": {
+   "kind": "TOTAL",
+   "line": 8.5,
+   "outcomes": {
+    "15186": "Over",
+    "15187": "Under"
+   }
+  },
+  "15188": {
+   "kind": "TOTAL",
+   "line": 9.0,
+   "outcomes": {
+    "15188": "Over",
+    "15189": "Under"
+   }
+  },
+  "15190": {
+   "kind": "TOTAL",
+   "line": 9.5,
+   "outcomes": {
+    "15191": "Under",
+    "15190": "Over"
+   }
+  },
+  "15192": {
+   "kind": "TOTAL",
+   "line": 10.0,
+   "outcomes": {
+    "15193": "Under",
+    "15192": "Over"
+   }
+  },
+  "15194": {
+   "kind": "TOTAL",
+   "line": 10.5,
+   "outcomes": {
+    "15195": "Under",
+    "15194": "Over"
+   }
+  },
+  "15196": {
+   "kind": "TOTAL",
+   "line": 11.0,
+   "outcomes": {
+    "15197": "Under",
+    "15196": "Over"
+   }
+  },
+  "15198": {
+   "kind": "TOTAL",
+   "line": 11.5,
+   "outcomes": {
+    "15198": "Over",
+    "15199": "Under"
+   }
+  },
+  "15200": {
+   "kind": "TOTAL",
+   "line": 12.0,
+   "outcomes": {
+    "15200": "Over",
+    "15201": "Under"
+   }
+  },
+  "15202": {
+   "kind": "TOTAL",
+   "line": 12.5,
+   "outcomes": {
+    "15202": "Over",
+    "15203": "Under"
+   }
+  },
+  "15204": {
+   "kind": "SPREAD",
+   "line": -7.5,
+   "outcomes": {
+    "15204": "1",
+    "15205": "2"
+   }
+  },
+  "15206": {
+   "kind": "SPREAD",
+   "line": -7.0,
+   "outcomes": {
+    "15207": "2",
+    "15206": "1"
+   }
+  },
+  "15208": {
+   "kind": "SPREAD",
+   "line": -6.5,
+   "outcomes": {
+    "15209": "2",
+    "15208": "1"
+   }
+  },
+  "15210": {
+   "kind": "SPREAD",
+   "line": -6.0,
+   "outcomes": {
+    "15210": "1",
+    "15211": "2"
+   }
+  },
+  "15212": {
+   "kind": "SPREAD",
+   "line": -5.5,
+   "outcomes": {
+    "15213": "2",
+    "15212": "1"
+   }
+  },
+  "15214": {
+   "kind": "SPREAD",
+   "line": -5.0,
+   "outcomes": {
+    "15214": "1",
+    "15215": "2"
+   }
+  },
+  "15216": {
+   "kind": "SPREAD",
+   "line": -4.5,
+   "outcomes": {
+    "15216": "1",
+    "15217": "2"
+   }
+  },
+  "15218": {
+   "kind": "SPREAD",
+   "line": -4.0,
+   "outcomes": {
+    "15218": "1",
+    "15219": "2"
+   }
+  },
+  "15220": {
+   "kind": "SPREAD",
+   "line": -3.5,
+   "outcomes": {
+    "15220": "1",
+    "15221": "2"
+   }
+  },
+  "15222": {
+   "kind": "SPREAD",
+   "line": -3.0,
+   "outcomes": {
+    "15223": "2",
+    "15222": "1"
+   }
+  },
+  "15224": {
+   "kind": "SPREAD",
+   "line": -2.5,
+   "outcomes": {
+    "15224": "1",
+    "15225": "2"
+   }
+  },
+  "15226": {
+   "kind": "SPREAD",
+   "line": -2.0,
+   "outcomes": {
+    "15226": "1",
+    "15227": "2"
+   }
+  },
+  "15228": {
+   "kind": "SPREAD",
+   "line": -1.5,
+   "outcomes": {
+    "15229": "2",
+    "15228": "1"
+   }
+  },
+  "15230": {
+   "kind": "SPREAD",
+   "line": -1.0,
+   "outcomes": {
+    "15231": "2",
+    "15230": "1"
+   }
+  },
+  "15232": {
+   "kind": "SPREAD",
+   "line": -0.5,
+   "outcomes": {
+    "15232": "1",
+    "15233": "2"
+   }
+  },
+  "15234": {
+   "kind": "SPREAD",
+   "line": 0.0,
+   "outcomes": {
+    "15235": "2",
+    "15234": "1"
+   }
+  },
+  "15236": {
+   "kind": "SPREAD",
+   "line": 0.5,
+   "outcomes": {
+    "15236": "1",
+    "15237": "2"
+   }
+  },
+  "15238": {
+   "kind": "SPREAD",
+   "line": 1.0,
+   "outcomes": {
+    "15238": "1",
+    "15239": "2"
+   }
+  },
+  "15240": {
+   "kind": "SPREAD",
+   "line": 1.5,
+   "outcomes": {
+    "15241": "2",
+    "15240": "1"
+   }
+  },
+  "15242": {
+   "kind": "SPREAD",
+   "line": 2.0,
+   "outcomes": {
+    "15243": "2",
+    "15242": "1"
+   }
+  },
+  "15244": {
+   "kind": "SPREAD",
+   "line": 2.5,
+   "outcomes": {
+    "15245": "2",
+    "15244": "1"
+   }
+  },
+  "15246": {
+   "kind": "SPREAD",
+   "line": 3.0,
+   "outcomes": {
+    "15246": "1",
+    "15247": "2"
+   }
+  },
+  "15248": {
+   "kind": "SPREAD",
+   "line": 3.5,
+   "outcomes": {
+    "15249": "2",
+    "15248": "1"
+   }
+  },
+  "15250": {
+   "kind": "SPREAD",
+   "line": 4.0,
+   "outcomes": {
+    "15250": "1",
+    "15251": "2"
+   }
+  },
+  "15252": {
+   "kind": "SPREAD",
+   "line": 4.5,
+   "outcomes": {
+    "15253": "2",
+    "15252": "1"
+   }
+  },
+  "15254": {
+   "kind": "SPREAD",
+   "line": 5.0,
+   "outcomes": {
+    "15254": "1",
+    "15255": "2"
+   }
+  },
+  "15256": {
+   "kind": "SPREAD",
+   "line": 5.5,
+   "outcomes": {
+    "15257": "2",
+    "15256": "1"
+   }
+  },
+  "15258": {
+   "kind": "SPREAD",
+   "line": 6.0,
+   "outcomes": {
+    "15258": "1",
+    "15259": "2"
+   }
+  },
+  "15260": {
+   "kind": "SPREAD",
+   "line": 6.5,
+   "outcomes": {
+    "15260": "1",
+    "15261": "2"
+   }
+  },
+  "15262": {
+   "kind": "SPREAD",
+   "line": 7.0,
+   "outcomes": {
+    "15262": "1",
+    "15263": "2"
+   }
+  },
+  "15264": {
+   "kind": "SPREAD",
+   "line": 7.5,
+   "outcomes": {
+    "15264": "1",
+    "15265": "2"
+   }
+  },
+  "152448": {
+   "kind": "PROP:blockedShots",
+   "line": 0.5,
+   "outcomes": {
+    "152449": "Under",
+    "152448": "Over"
+   }
+  },
+  "152450": {
+   "kind": "PROP:blockedShots",
+   "line": 1.5,
+   "outcomes": {
+    "152451": "Under",
+    "152450": "Over"
+   }
+  },
+  "152452": {
+   "kind": "PROP:blockedShots",
+   "line": 2.5,
+   "outcomes": {
+    "152452": "Over",
+    "152453": "Under"
+   }
+  },
+  "152454": {
+   "kind": "PROP:blockedShots",
+   "line": 3.5,
+   "outcomes": {
+    "152454": "Over",
+    "152455": "Under"
+   }
+  },
+  "152456": {
+   "kind": "PROP:blockedShots",
+   "line": 4.5,
+   "outcomes": {
+    "152457": "Under",
+    "152456": "Over"
+   }
+  },
+  "152458": {
+   "kind": "PROP:blockedShots",
+   "line": 5.5,
+   "outcomes": {
+    "152458": "Over",
+    "152459": "Under"
+   }
+  },
+  "152460": {
+   "kind": "PROP:blockedShots",
+   "line": 6.5,
+   "outcomes": {
+    "152460": "Over",
+    "152461": "Under"
+   }
+  },
+  "152462": {
+   "kind": "PROP:blockedShots",
+   "line": 7.5,
+   "outcomes": {
+    "152462": "Over",
+    "152463": "Under"
+   }
+  },
+  "152464": {
+   "kind": "PROP:blockedShots",
+   "line": 8.5,
+   "outcomes": {
+    "152465": "Under",
+    "152464": "Over"
+   }
+  },
+  "152466": {
+   "kind": "PROP:blockedShots",
+   "line": 9.5,
+   "outcomes": {
+    "152466": "Over",
+    "152467": "Under"
+   }
+  },
+  "152479": {
+   "kind": "PROP:saves",
+   "line": 0.5,
+   "outcomes": {
+    "152479": "Over",
+    "152480": "Under"
+   }
+  },
+  "152481": {
+   "kind": "PROP:saves",
+   "line": 1.5,
+   "outcomes": {
+    "152481": "Over",
+    "152482": "Under"
+   }
+  },
+  "152483": {
+   "kind": "PROP:saves",
+   "line": 2.5,
+   "outcomes": {
+    "152484": "Under",
+    "152483": "Over"
+   }
+  },
+  "152485": {
+   "kind": "PROP:saves",
+   "line": 3.5,
+   "outcomes": {
+    "152485": "Over",
+    "152486": "Under"
+   }
+  },
+  "152487": {
+   "kind": "PROP:saves",
+   "line": 4.5,
+   "outcomes": {
+    "152488": "Under",
+    "152487": "Over"
+   }
+  },
+  "152489": {
+   "kind": "PROP:saves",
+   "line": 5.5,
+   "outcomes": {
+    "152490": "Under",
+    "152489": "Over"
+   }
+  },
+  "152491": {
+   "kind": "PROP:saves",
+   "line": 6.5,
+   "outcomes": {
+    "152491": "Over",
+    "152492": "Under"
+   }
+  },
+  "152493": {
+   "kind": "PROP:saves",
+   "line": 7.5,
+   "outcomes": {
+    "152494": "Under",
+    "152493": "Over"
+   }
+  },
+  "152495": {
+   "kind": "PROP:saves",
+   "line": 8.5,
+   "outcomes": {
+    "152496": "Under",
+    "152495": "Over"
+   }
+  },
+  "152497": {
+   "kind": "PROP:saves",
+   "line": 9.5,
+   "outcomes": {
+    "152497": "Over",
+    "152498": "Under"
+   }
+  },
+  "152499": {
+   "kind": "PROP:saves",
+   "line": 10.5,
+   "outcomes": {
+    "152499": "Over",
+    "152500": "Under"
+   }
+  },
+  "152501": {
+   "kind": "PROP:saves",
+   "line": 11.5,
+   "outcomes": {
+    "152502": "Under",
+    "152501": "Over"
+   }
+  },
+  "152503": {
+   "kind": "PROP:saves",
+   "line": 12.5,
+   "outcomes": {
+    "152504": "Under",
+    "152503": "Over"
+   }
+  },
+  "152505": {
+   "kind": "PROP:saves",
+   "line": 13.5,
+   "outcomes": {
+    "152505": "Over",
+    "152506": "Under"
+   }
+  },
+  "152507": {
+   "kind": "PROP:saves",
+   "line": 14.5,
+   "outcomes": {
+    "152508": "Under",
+    "152507": "Over"
+   }
+  },
+  "152509": {
+   "kind": "PROP:saves",
+   "line": 15.5,
+   "outcomes": {
+    "152509": "Over",
+    "152510": "Under"
+   }
+  },
+  "152511": {
+   "kind": "PROP:saves",
+   "line": 16.5,
+   "outcomes": {
+    "152511": "Over",
+    "152512": "Under"
+   }
+  },
+  "152513": {
+   "kind": "PROP:saves",
+   "line": 17.5,
+   "outcomes": {
+    "152513": "Over",
+    "152514": "Under"
+   }
+  },
+  "152515": {
+   "kind": "PROP:saves",
+   "line": 18.5,
+   "outcomes": {
+    "152515": "Over",
+    "152516": "Under"
+   }
+  },
+  "152517": {
+   "kind": "PROP:saves",
+   "line": 19.5,
+   "outcomes": {
+    "152518": "Under",
+    "152517": "Over"
+   }
+  },
+  "152519": {
+   "kind": "PROP:saves",
+   "line": 20.5,
+   "outcomes": {
+    "152520": "Under",
+    "152519": "Over"
+   }
+  },
+  "152521": {
+   "kind": "PROP:saves",
+   "line": 21.5,
+   "outcomes": {
+    "152522": "Under",
+    "152521": "Over"
+   }
+  },
+  "152523": {
+   "kind": "PROP:saves",
+   "line": 22.5,
+   "outcomes": {
+    "152524": "Under",
+    "152523": "Over"
+   }
+  },
+  "152525": {
+   "kind": "PROP:saves",
+   "line": 23.5,
+   "outcomes": {
+    "152525": "Over",
+    "152526": "Under"
+   }
+  },
+  "152527": {
+   "kind": "PROP:saves",
+   "line": 24.5,
+   "outcomes": {
+    "152527": "Over",
+    "152528": "Under"
+   }
+  },
+  "152529": {
+   "kind": "PROP:saves",
+   "line": 25.5,
+   "outcomes": {
+    "152530": "Under",
+    "152529": "Over"
+   }
+  },
+  "152531": {
+   "kind": "PROP:saves",
+   "line": 26.5,
+   "outcomes": {
+    "152531": "Over",
+    "152532": "Under"
+   }
+  },
+  "152533": {
+   "kind": "PROP:saves",
+   "line": 27.5,
+   "outcomes": {
+    "152533": "Over",
+    "152534": "Under"
+   }
+  },
+  "152535": {
+   "kind": "PROP:saves",
+   "line": 28.5,
+   "outcomes": {
+    "152536": "Under",
+    "152535": "Over"
+   }
+  },
+  "152537": {
+   "kind": "PROP:saves",
+   "line": 29.5,
+   "outcomes": {
+    "152537": "Over",
+    "152538": "Under"
+   }
+  },
+  "152539": {
+   "kind": "PROP:saves",
+   "line": 30.5,
+   "outcomes": {
+    "152540": "Under",
+    "152539": "Over"
+   }
+  },
+  "152541": {
+   "kind": "PROP:saves",
+   "line": 31.5,
+   "outcomes": {
+    "152541": "Over",
+    "152542": "Under"
+   }
+  },
+  "152543": {
+   "kind": "PROP:saves",
+   "line": 32.5,
+   "outcomes": {
+    "152543": "Over",
+    "152544": "Under"
+   }
+  },
+  "152545": {
+   "kind": "PROP:saves",
+   "line": 33.5,
+   "outcomes": {
+    "152545": "Over",
+    "152546": "Under"
+   }
+  },
+  "152547": {
+   "kind": "PROP:saves",
+   "line": 34.5,
+   "outcomes": {
+    "152547": "Over",
+    "152548": "Under"
+   }
+  },
+  "152549": {
+   "kind": "PROP:saves",
+   "line": 35.5,
+   "outcomes": {
+    "152549": "Over",
+    "152550": "Under"
+   }
+  },
+  "152551": {
+   "kind": "PROP:saves",
+   "line": 36.5,
+   "outcomes": {
+    "152552": "Under",
+    "152551": "Over"
+   }
+  },
+  "152553": {
+   "kind": "PROP:saves",
+   "line": 37.5,
+   "outcomes": {
+    "152553": "Over",
+    "152554": "Under"
+   }
+  },
+  "152555": {
+   "kind": "PROP:saves",
+   "line": 38.5,
+   "outcomes": {
+    "152555": "Over",
+    "152556": "Under"
+   }
+  },
+  "152557": {
+   "kind": "PROP:saves",
+   "line": 39.5,
+   "outcomes": {
+    "152558": "Under",
+    "152557": "Over"
+   }
+  },
+  "152559": {
+   "kind": "PROP:saves",
+   "line": 40.5,
+   "outcomes": {
+    "152559": "Over",
+    "152560": "Under"
+   }
+  },
+  "152561": {
+   "kind": "PROP:saves",
+   "line": 41.5,
+   "outcomes": {
+    "152561": "Over",
+    "152562": "Under"
+   }
+  },
+  "152563": {
+   "kind": "PROP:saves",
+   "line": 42.5,
+   "outcomes": {
+    "152564": "Under",
+    "152563": "Over"
+   }
+  },
+  "152565": {
+   "kind": "PROP:saves",
+   "line": 43.5,
+   "outcomes": {
+    "152565": "Over",
+    "152566": "Under"
+   }
+  },
+  "152567": {
+   "kind": "PROP:saves",
+   "line": 44.5,
+   "outcomes": {
+    "152568": "Under",
+    "152567": "Over"
+   }
+  },
+  "152569": {
+   "kind": "PROP:saves",
+   "line": 45.5,
+   "outcomes": {
+    "152569": "Over",
+    "152570": "Under"
+   }
+  },
+  "152571": {
+   "kind": "PROP:saves",
+   "line": 46.5,
+   "outcomes": {
+    "152572": "Under",
+    "152571": "Over"
+   }
+  },
+  "152573": {
+   "kind": "PROP:saves",
+   "line": 47.5,
+   "outcomes": {
+    "152573": "Over",
+    "152574": "Under"
+   }
+  },
+  "152575": {
+   "kind": "PROP:saves",
+   "line": 48.5,
+   "outcomes": {
+    "152575": "Over",
+    "152576": "Under"
+   }
+  },
+  "152577": {
+   "kind": "PROP:saves",
+   "line": 49.5,
+   "outcomes": {
+    "152578": "Under",
+    "152577": "Over"
+   }
+  }
+ }
+}

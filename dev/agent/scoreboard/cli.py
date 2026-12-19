@@ -38,7 +38,7 @@ def main():
     parser.add_argument("--no-save", action="store_true", help="Do not write markdown reports to disk.")
     parser.add_argument("--print-recap", action="store_true", help="Print the generated narrative directly to stdout.")
     parser.add_argument("--llm-prompt", action="store_true", help="Generate and print an LLM synthesis prompt.")
-    parser.add_argument("--record-hf", action="store_true", help="Record and sync recaps directly to Hugging Face dataset (jjerlee/nhl-analytics).")
+    parser.add_argument("--record-hf", action="store_true", help="Record recaps to the local dataset store cache (no upload).")
     parser.add_argument("--mode", type=str, choices=["auto", "lm-studio", "local-llm", "llm", "router-llm", "algorithmic"], default="auto", help="Narrative generator mode: 'lm-studio' (Local LM Studio at http://127.0.0.1:1234), 'router-llm' (Meta-Llama-3.2-3B via router), 'algorithmic' (deterministic guardrails), or 'auto' (LM Studio with fallback).")
     parser.add_argument("--lm-studio-url", type=str, default="http://127.0.0.1:1234/v1", help="Base URL for local LM Studio API (default: http://127.0.0.1:1234/v1).")
     parser.add_argument("--lm-model", type=str, default=None, help="Explicit model ID in LM Studio (default: auto-detect from /v1/models).")
@@ -111,7 +111,7 @@ def main():
     print(f"\n📁 Reports directory: {agent.output_dir}")
 
     if args.record_hf:
-        print("\n☁️ Recording and syncing recaps directly to Hugging Face dataset (jjerlee/nhl-analytics)...")
+        print("\nRecording recaps to the local store cache (no upload)...")
         try:
             from dev.agent.scoreboard.dataset_store import HFScoreboardStore
         except ImportError:
@@ -126,21 +126,7 @@ def main():
         )
         store.record_slate(slate, generator_model=slate_model)
         store.record_games(slate.games, generator_model=game_model)
-        print("✅ Finished recording to Hugging Face dataset store!")
-
-        # If running in a headless CI environment that only produced Tier-1 algorithmic recaps,
-        # wake/restart the Hugging Face Space so its ZeroGPU worker upgrades the date to Tier-2 LLM recaps.
-        if not store.is_slate_llm_generated(target_date):
-            try:
-                import requests
-                from huggingface_hub import HfApi
-                if store.token:
-                    HfApi(token=store.token).restart_space("jjerlee/rinklytics")
-                    print("⚡ Triggered Hugging Face Space (jjerlee/rinklytics) ZeroGPU worker to upgrade recaps to LLM.")
-                else:
-                    requests.get("https://jjerlee-rinklytics.hf.space", timeout=10)
-            except Exception as e:
-                print(f"ℹ️ Note waking Hugging Face Space: {e}")
+        print("✅ Finished recording recaps to the local store cache.")
 
 
     if args.llm_prompt:

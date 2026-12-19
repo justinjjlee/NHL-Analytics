@@ -25,6 +25,7 @@ from .evaluate import american_to_decimal
 MIN_EV = 0.02
 FLAG_GAP = 0.08
 CONFIRMED = ("Confirmed", "manual")
+CLOSED = ("game already final", "game already started")  # statuses left out of picks and callouts alike
 
 # ── Callouts: favorites and value ────────────────────────────────────────────────────────────────
 # Tags describing each side, separate from the bet screen above: a tag never makes a side a pick.
@@ -89,7 +90,7 @@ def callouts(c: pd.DataFrame, n: int = 3) -> dict:
     favorites: tag favorite or fav_value, by win prob. value: tag value or fav_value, by model edge (a side
     tagged fav_value appears in both). avoid / news: everything with that tag.
     """
-    live = c.loc[~c["status"].eq("game already final")] if len(c) else c
+    live = c.loc[~c["status"].isin(CLOSED)] if len(c) else c
     out = {}
     for market in ("Moneyline", "Total"):
         m = live.loc[live["market"].eq(market)] if len(live) else live
@@ -119,12 +120,13 @@ def candidates(slate: pd.DataFrame, w_ml: float, w_tot: float, min_ev: float = M
 
     slate needs: game_pk, home_team, away_team, pred_home_win_prob, market_home, dk_home, dk_away and,
     for totals, ou_line, p_over_market, p_over_model, over_odds, under_odds. Optional: already_final,
-    goalie_source_home/away.
+    started (puck has dropped; the captured price is gone), goalie_source_home/away.
     """
     out = []
     for _, r in slate.iterrows():
         matchup = f"{r['away_team']} @ {r['home_team']}"
         final = bool(r.get("already_final", False)) if pd.notna(r.get("already_final", False)) else False
+        started = bool(r.get("started", False)) if pd.notna(r.get("started", False)) else False
         srcs = [str(r.get(f"goalie_source_{s}", "") or "") for s in ("home", "away")]
         has_src = any(f"goalie_source_{s}" in r for s in ("home", "away"))
         unconfirmed = has_src and any(s not in CONFIRMED for s in srcs)
@@ -136,6 +138,8 @@ def candidates(slate: pd.DataFrame, w_ml: float, w_tot: float, min_ev: float = M
             gap = p_model - p_fair
             if final:
                 status = "game already final"
+            elif started:
+                status = "game already started"
             elif abs(gap) >= flag_gap:
                 status = f"model {100 * abs(gap):.0f} pts off the market: check news, not a bet"
             elif unconfirmed:

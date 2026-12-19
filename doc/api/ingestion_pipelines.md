@@ -14,7 +14,6 @@ flowchart TD
         Odds_Cron["proc_pull_odds.yml<br/>(Daily 20:00 UTC / 3 PM CT)"]
         Game_Cron["proc_pull_box.yml<br/>(Daily 09:00 UTC / 3 AM CT)"]
         Player_Cron["proc_pull_player.yml<br/>(Mondays 08:00 UTC)"]
-        HF_Sync["sync_hf_space.yml<br/>(Daily 10:00 UTC / Post-Game)"]
     end
 
     subgraph Scripts ["Python Ingestion Engine (src/data/apinhle/)"]
@@ -39,7 +38,6 @@ flowchart TD
     Game_Cron --> S_Summ --> L_Team
     Game_Cron --> S_Plays --> L_Play
     Player_Cron --> S_Player --> L_Player
-    Game_Cron -.-> HF_Sync
 ```
 
 ---
