@@ -22,7 +22,7 @@ class DataProcessOdds:
             Can be from .csv or databricks df
         '''
 
-    def line_to_odds(self, df, linetype: str): -> pd.DataFrame:
+    def line_to_odds(self, df, linetype: str) -> pd.DataFrame:
         '''
         Convert line to odds
 
