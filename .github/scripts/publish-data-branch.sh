@@ -14,7 +14,16 @@ auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
 git config --local "http.${GITHUB_SERVER_URL}/.extraheader" "AUTHORIZATION: basic $auth"
 git fetch origin main
 
+if git merge-base --is-ancestor HEAD origin/main; then
+  echo "No data changes to publish"
+  exit 0
+fi
+
 if git diff --quiet origin/main HEAD; then
+  branch_ref=$(git ls-remote --heads origin refs/heads/automation/data)
+  if [ -n "$branch_ref" ]; then
+    git push origin HEAD:refs/heads/automation/data
+  fi
   echo "No data changes to publish"
   exit 0
 fi
