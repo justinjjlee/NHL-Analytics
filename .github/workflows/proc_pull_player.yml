@@ -18,14 +18,32 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+concurrency:
+  group: nhl-data-collection
+  queue: max
+
 jobs:
   update-and-commit:
     runs-on: ubuntu-24.04
     environment: data-collection
 
     steps:
+    - name: Create GitHub App token
+      id: app-token
+      uses: actions/create-github-app-token@v2
+      with:
+        app-id: ${{ vars.DATA_COLLECTION_APP_ID }}
+        private-key: ${{ secrets.DATA_COLLECTION_APP_PRIVATE_KEY }}
+
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        ref: main
+        fetch-depth: 0
+        token: ${{ steps.app-token.outputs.token }}
+
+    - name: Prepare data branch
+      run: bash .github/scripts/prepare-data-branch.sh
 
     - name: Set up Python
       uses: actions/setup-python@v5
@@ -45,22 +63,16 @@ jobs:
       if: always()
       run: python src/data/apinhle/data_proc_xg.py
 
-    - name: Configure Git
-      run: |
-        git config --global user.name 'github-actions[bot]'
-        git config --global user.email 'github-actions[bot]@users.noreply.github.com'
+    - name: Refresh GitHub App token
+      id: publish-token
+      uses: actions/create-github-app-token@v2
+      with:
+        app-id: ${{ vars.DATA_COLLECTION_APP_ID }}
+        private-key: ${{ secrets.DATA_COLLECTION_APP_PRIVATE_KEY }}
 
-    - name: Commit and push changes
+    - name: Publish data update
       run: |
         git add latest/player/*.csv
-        if git diff --staged --quiet; then
-          echo "No changes to commit"
-          exit 0
-        else
-          git checkout -- .
-          git commit -m 'Automated data update'
-          git pull --rebase -X theirs --autostash origin main
-          git push
-        fi
+        bash .github/scripts/publish-data-branch.sh 'Automated data update (player stats)'
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_TOKEN: ${{ steps.publish-token.outputs.token }}
