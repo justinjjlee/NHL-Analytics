@@ -123,8 +123,8 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,N,1,Opponent,Other,delayed-penalty,28,18.21,0.699
 20262027,N,1,Hitting Team,Goal,goal,23,22.96,0.574
 20262027,N,1,Hitting Team,Stoppage,period-end,20,22.55,0.499
-20262027,N,1,Opponent,Stoppage,penalty,15,8.27,0.374
 20262027,N,1,Hitting Team,Other,delayed-penalty,15,13.33,0.374
+20262027,N,1,Opponent,Stoppage,penalty,15,8.27,0.374
 20262027,N,1,Opponent,Stoppage,period-end,14,24.43,0.349
 20262027,N,1,Hitting Team,Stoppage,penalty,3,24.67,0.075
 20262027,N,1,Opponent,Other,game-end,3,26.33,0.075
@@ -175,8 +175,8 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,N,3,Hitting Team,Goal,goal,42,43.05,1.065
 20262027,N,3,Opponent,Goal,goal,34,41.71,0.863
 20262027,N,3,Opponent,Stoppage,period-end,18,43.17,0.457
-20262027,N,3,Hitting Team,Other,delayed-penalty,16,32.75,0.406
 20262027,N,3,Hitting Team,Stoppage,period-end,16,49.31,0.406
+20262027,N,3,Hitting Team,Other,delayed-penalty,16,32.75,0.406
 20262027,N,3,Opponent,Other,delayed-penalty,15,47.87,0.381
 20262027,N,3,Hitting Team,Other,game-end,2,59.0,0.051
 20262027,N,3,Opponent,Other,game-end,1,22.0,0.025
@@ -249,8 +249,8 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,O,2,Opponent,Possession Change,takeaway,182,28.69,1.479
 20262027,O,2,Hitting Team,Possession Change,takeaway,174,30.04,1.414
 20262027,O,2,Hitting Team,Stoppage,penalty,103,15.0,0.837
-20262027,O,2,Opponent,Goal,goal,103,29.84,0.837
 20262027,O,2,Opponent,Stoppage,penalty,103,13.5,0.837
+20262027,O,2,Opponent,Goal,goal,103,29.84,0.837
 20262027,O,2,Hitting Team,Goal,goal,102,31.43,0.829
 20262027,O,2,Opponent,Other,delayed-penalty,58,26.34,0.471
 20262027,O,2,Hitting Team,Other,delayed-penalty,52,24.52,0.423
@@ -282,8 +282,8 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,O,3,Hitting Team,Stoppage,period-end,50,38.94,0.41
 20262027,O,3,Hitting Team,Other,delayed-penalty,49,44.57,0.401
 20262027,O,3,Opponent,Stoppage,period-end,36,36.0,0.295
-20262027,O,3,Opponent,Other,game-end,7,44.29,0.057
 20262027,O,3,Hitting Team,Other,game-end,7,55.57,0.057
+20262027,O,3,Opponent,Other,game-end,7,44.29,0.057
 20262027,O,4,Hitting Team,Stoppage,faceoff,1071,38.29,8.831
 20262027,O,4,Opponent,Stoppage,faceoff,1064,40.2,8.773
 20262027,O,4,Opponent,Stoppage,stoppage,962,47.31,7.932
