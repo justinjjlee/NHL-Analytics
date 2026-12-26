@@ -3322,8 +3322,8 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,D,2,Opponent,Stoppage,penalty,81,18.31,0.828
 20262027,D,2,Hitting Team,Goal,goal,75,32.37,0.767
 20262027,D,2,Opponent,Other,delayed-penalty,51,28.86,0.521
-20262027,D,2,Hitting Team,Other,delayed-penalty,48,29.38,0.491
 20262027,D,2,Hitting Team,Stoppage,period-end,48,31.42,0.491
+20262027,D,2,Hitting Team,Other,delayed-penalty,48,29.38,0.491
 20262027,D,2,Opponent,Stoppage,period-end,38,28.5,0.388
 20262027,D,2,Opponent,Other,game-end,9,22.78,0.092
 20262027,D,2,Hitting Team,Other,game-end,7,39.57,0.072
@@ -3399,8 +3399,8 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,N,1,Opponent,Other,delayed-penalty,28,18.21,0.699
 20262027,N,1,Hitting Team,Goal,goal,23,22.96,0.574
 20262027,N,1,Hitting Team,Stoppage,period-end,20,22.55,0.499
-20262027,N,1,Hitting Team,Other,delayed-penalty,15,13.33,0.374
 20262027,N,1,Opponent,Stoppage,penalty,15,8.27,0.374
+20262027,N,1,Hitting Team,Other,delayed-penalty,15,13.33,0.374
 20262027,N,1,Opponent,Stoppage,period-end,14,24.43,0.349
 20262027,N,1,Opponent,Other,game-end,3,26.33,0.075
 20262027,N,1,Hitting Team,Stoppage,penalty,3,24.67,0.075
@@ -3447,8 +3447,8 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,N,3,Opponent,Stoppage,penalty,56,21.95,1.421
 20262027,N,3,Hitting Team,Stoppage,penalty,49,20.27,1.243
 20262027,N,3,Opponent,Possession Change,takeaway,46,37.83,1.167
-20262027,N,3,Hitting Team,Possession Change,takeaway,42,46.17,1.065
 20262027,N,3,Hitting Team,Goal,goal,42,43.05,1.065
+20262027,N,3,Hitting Team,Possession Change,takeaway,42,46.17,1.065
 20262027,N,3,Opponent,Goal,goal,34,41.71,0.863
 20262027,N,3,Opponent,Stoppage,period-end,18,43.17,0.457
 20262027,N,3,Hitting Team,Stoppage,period-end,16,49.31,0.406
@@ -3461,8 +3461,8 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,N,4,Opponent,Stoppage,stoppage,309,48.63,7.907
 20262027,N,4,Opponent,Physical Battle,hit,303,53.13,7.753
 20262027,N,4,Hitting Team,Stoppage,stoppage,301,48.17,7.702
-20262027,N,4,Hitting Team,Physical Battle,hit,297,54.88,7.6
 20262027,N,4,Opponent,Shot Attempt,shot-on-goal,297,51.39,7.6
+20262027,N,4,Hitting Team,Physical Battle,hit,297,54.88,7.6
 20262027,N,4,Hitting Team,Shot Attempt,shot-on-goal,284,56.25,7.267
 20262027,N,4,Opponent,Possession Change,giveaway,205,55.7,5.246
 20262027,N,4,Opponent,Shot Attempt,blocked-shot,199,52.16,5.092
@@ -3558,13 +3558,13 @@ season,hit_zone,event_step,event_owner,event_category,event_type,count,avg_delta
 20262027,O,3,Hitting Team,Stoppage,period-end,50,38.94,0.41
 20262027,O,3,Hitting Team,Other,delayed-penalty,49,44.57,0.401
 20262027,O,3,Opponent,Stoppage,period-end,36,36.0,0.295
-20262027,O,3,Opponent,Other,game-end,7,44.29,0.057
 20262027,O,3,Hitting Team,Other,game-end,7,55.57,0.057
+20262027,O,3,Opponent,Other,game-end,7,44.29,0.057
 20262027,O,4,Hitting Team,Stoppage,faceoff,1071,38.29,8.831
 20262027,O,4,Opponent,Stoppage,faceoff,1064,40.2,8.773
 20262027,O,4,Opponent,Stoppage,stoppage,962,47.31,7.932
-20262027,O,4,Hitting Team,Physical Battle,hit,945,52.52,7.792
 20262027,O,4,Hitting Team,Stoppage,stoppage,945,46.96,7.792
+20262027,O,4,Hitting Team,Physical Battle,hit,945,52.52,7.792
 20262027,O,4,Hitting Team,Shot Attempt,shot-on-goal,935,51.41,7.709
 20262027,O,4,Opponent,Physical Battle,hit,874,53.72,7.206
 20262027,O,4,Opponent,Shot Attempt,shot-on-goal,860,52.31,7.091
